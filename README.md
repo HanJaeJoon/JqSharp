@@ -1,6 +1,7 @@
-## JqSharp
+# JqSharp
 
 [![NuGet](https://img.shields.io/nuget/v/JqSharp)](https://www.nuget.org/packages/JqSharp)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/JqSharp)](https://www.nuget.org/packages/JqSharp)
 [![Build](https://github.com/HanJaeJoon/JqSharp/actions/workflows/nuget-publish.yml/badge.svg)](https://github.com/HanJaeJoon/JqSharp/actions/workflows/nuget-publish.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
