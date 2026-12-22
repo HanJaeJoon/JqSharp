@@ -2287,6 +2287,11 @@ internal static partial class Jq
         {
             res.Add(s.Substring(prev, x.Index - prev));
             prev = x.Index + x.Length;
+            // A negated class can match only the high surrogate; take the whole code point, not to leave half of it.
+            if (x.Length > 0 && prev < s.Length && char.IsSurrogatePair(s[prev - 1], s[prev]))
+            {
+                prev++;
+            }
         }
         res.Add(s.Substring(prev));
         if (capturing is not true)
@@ -2423,13 +2428,15 @@ internal static partial class Jq
         }
         Regex regex;
         List<object?> names = new();
+        string translated = TranslateGroups(pattern, names);
         try
         {
-            regex = new Regex(TranslateGroups(pattern, names), RegexOptions.CultureInvariant);
+            regex = new Regex(translated, RegexOptions.CultureInvariant);
         }
         catch (ArgumentException err)
         {
-            return new SimpleError("invalid regular expression " + Encoder.Marshal(pattern) + ": " + err.Message);
+            // The .NET message quotes the translated pattern; show the one the user wrote.
+            return new SimpleError("invalid regular expression " + Encoder.Marshal(pattern) + ": " + err.Message.Replace(translated, pattern));
         }
         RegexMatcher m = new(regex, names);
         cache[(re, flags)] = m;
@@ -2545,8 +2552,19 @@ internal static partial class Jq
             int lo = CodePointAt(pattern, j, out int len);
             int hi = lo;
             int next = j + len;
-            if (next + 1 < pattern.Length && pattern[next] == '-' && pattern[next + 1] != ']' && pattern[next + 1] != '\\')
+            if (next + 1 < pattern.Length && pattern[next] == '-' && pattern[next + 1] != ']')
             {
+                if (pattern[next + 1] == '\\')
+                {
+                    if (len == 2)
+                    {
+                        // A range that ends with an escape: leave it to .NET, which rejects [x-\d] as RE2 does.
+                        return null;
+                    }
+                    bmp.Append(pattern, j, len);
+                    j = next;
+                    continue;
+                }
                 hi = CodePointAt(pattern, next + 1, out int len2);
                 next += 1 + len2;
             }
@@ -2558,7 +2576,8 @@ internal static partial class Jq
             {
                 if (lo < 0x10000)
                 {
-                    bmp.Append(pattern, j, len).Append("-\uFFFF");
+                    // Without the surrogates, or the class takes half of an astral character above the range.
+                    bmp.Append(pattern, j, len).Append(lo < 0xD800 ? "-\uD7FF\uE000-\uFFFF" : "-\uFFFF");
                     lo = 0x10000;
                 }
                 // Split the range by high surrogate: a partial first block, full middle blocks, a partial last block.

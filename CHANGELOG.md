@@ -47,7 +47,7 @@ Found in the audit for this release:
   `module not found`.
 
 - Regular expressions: a quantifier after an astral character applied to half of it (`"😀😀" | test("^😀+$")` was
-  `false`), and astral characters in a class did not match (`[😀]`) or were an error (`[😀-😂]`).
+  `false`), and astral characters in a class did not match (`[😀]`, `[a-😀]`) or were an error (`[😀-😂]`).
 - `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `log`, `log10` and `log2` used `System.Math` and differed
   from gojq in the last digit of many results; they now use the algorithms of the Go standard library, as do
   `sinh`, `cosh` and `tanh` (see the README for the rest).

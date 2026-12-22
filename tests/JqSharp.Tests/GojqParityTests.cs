@@ -62,4 +62,42 @@ public class GojqParityTests
     {
         Assert.Equal(expected, Run(src));
     }
+
+    // Dogfooding round 2: 0.1.0 gave gojq's output here and the native splits of 0.1.1 did not.
+    [Theory]
+    [InlineData("\"hi \ud83d\ude00 there \ud842\udfb7!\" | gsub(\"[^a-z ]\"; \"\")", "\"hi  there \"")]
+    [InlineData("\"caf\u00e9 \ud83d\ude00 ok\" | gsub(\"[^\\\\x00-\\\\x7f]\"; \"\")", "\"caf  ok\"")]
+    [InlineData("\"\ud83d\ude00a\" | split(\"\\\\W\"; \"g\")", "[\"\",\"a\"]")]
+    [InlineData("\"a\ud83d\ude00b\" | [splits(\"\\\\W\")]", "[\"a\",\"b\"]")]
+    [InlineData("\"a\ud83d\ude00b\" | sub(\"[^ab]\"; \"-\")", "\"a-b\"")]
+    public void Should_RemoveWholeCodePoint_When_NegatedClassSplitsString(string src, string expected)
+    {
+        Assert.Equal(expected, Run(src));
+    }
+
+    [Theory]
+    [InlineData("\"a \ud83d\ude00\ud83d\ude01\ud840\udc00\" | gsub(\"[ -\ud83d\ude00]\"; \"\")", "\"\ud83d\ude01\ud840\udc00\"")]
+    [InlineData("\"\ud83d\ude01\" | [match(\"[a-\ud83d\ude00]\"; \"g\") | .string]", "[]")]
+    [InlineData("\"z\ud83d\ude00\" | [match(\"[a-\ud83d\ude00]\"; \"g\") | .string]", "[\"z\",\"\ud83d\ude00\"]")]
+    public void Should_NotMatchAboveRange_When_ClassRangeStartsInBmp(string src, string expected)
+    {
+        Assert.Equal(expected, Run(src));
+    }
+
+    [Theory]
+    [InlineData("\"5\" | test(\"[\ud83d\ude00-\\\\d]\")")]
+    [InlineData("\"5\" | test(\"[\ud83d\ude00-\\\\w]\")")]
+    public void Should_RejectPattern_When_AstralRangeEndsWithClassEscape(string src)
+    {
+        Assert.ThrowsAny<JqException>(() => Run(src));
+    }
+
+    [Fact]
+    public void Should_QuoteOriginalPattern_When_TranslatedPatternIsInvalid()
+    {
+        JqException err = Assert.ThrowsAny<JqException>(() => Run("\"x\" | test(\"[\ud83d\ude00\ud83d\ude01]\\\\k<a>\")"));
+
+        Assert.DoesNotContain("(?:", err.Message);
+        Assert.Equal(-1, err.Message.IndexOf('\ufffd'));
+    }
 }

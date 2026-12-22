@@ -69,12 +69,17 @@ foreach (object? value in code.Run(input, cts.Token)) // or code.Run(input, cts.
 - The first runtime error ends the enumeration; gojq's iterator can continue after an error.
 - Regular expressions use .NET `System.Text.RegularExpressions` instead of Go's RE2, so rare syntax and error
   messages differ (`\d`, `\w`, `\s` and `$` follow .NET rules). `.`, literals and positive classes match a whole code
-  point as in RE2, but negated classes such as `[^a]` or `\W` can match half of a surrogate pair. POSIX classes
-  (`[[:alpha:]]`) are not supported and do not report an error, case-insensitive matching uses .NET case folding
-  (`s` does not match `\u017f`), and a capture group inside a repetition reports its last iteration as .NET does
-  (`"aa" | match("(a*)*")`).
+  point as in RE2, but negated classes such as `[^a]` or `\W` can match half of a surrogate pair (`match` then
+  reports `"\ufffd"`; `sub`, `gsub`, `split/2` and `splits` take the whole code point), and `\p{L}` and other Unicode
+  classes never match characters outside the BMP. POSIX classes (`[[:alpha:]]`) are not supported and do not report an
+  error, case-insensitive matching uses .NET case folding (`s` does not match `\u017f`, and letters outside the BMP
+  are not folded), and a capture group inside a repetition reports its last iteration as .NET does
+  (`"aa" | match("(a*)*")`). The engine backtracks, so a pattern like `(a*)*b`, or several adjacent repetitions of a
+  class with characters outside the BMP, can take exponential or cubic time where RE2 is linear.
 - `exp`, `exp10`, `pow`, `sinh`, `cosh` and `tanh` can differ from gojq in the last digit: gojq uses the assembly `exp`
   of the Go runtime on amd64. On subnormal numbers `log` gives the exact result, where gojq on amd64 does not.
+- On .NET Framework the runtime parses and prints a few doubles differently: `-0.0` in JSON text is read as `0`,
+  and some 17-digit numbers differ in the last digit.
 - Recursion over values and queries runs on the .NET thread stack, so very deep nesting fails with
   `exceeded max depth`: about 700 to 5,000 levels on a 1 MB stack, depending on the operation and the runtime
   (gojq accepts JSON up to 10,000 levels). Run on a thread with a larger stack for deeper data.
