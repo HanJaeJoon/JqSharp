@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-22
+
+### Fixed
+
+Synced with gojq `main` at `7e9ea74` (v0.12.21 and the fixes after it):
+
+- Large integers and floats are compared exactly, so `9007199254740993 > 9007199254740992.0` is `true` and
+  `sort`, `unique`, `group_by`, `contains` and `inside` no longer treat such numbers as equal.
+- Format strings are accepted in object keys, object patterns and indexing (`{@base64 "\(.a)": 1}`,
+  `.@json "\(.a)"`).
+- Circular module imports report `circular import of "..."` instead of overflowing the stack.
+- The `search` metadata of an `import` accepts an array of paths, and replaces the search directories of the
+  loader instead of being tried before them.
+- A value argument no longer shadows a function of the same name: in `def x: 0; def f($x): x; f(1)` the body
+  calls the outer `x`.
+- Adding `null` to a number keeps the literal of an input number (`1.10` stays `1.10`).
+- `transpose` treats `null` elements as empty arrays.
+- `isfinite` (and `finites`) is `false` for `nan`.
+- `fdim(infinite; infinite)` is `0` instead of `nan`.
+- `implode` reports an error for `nan` code points.
+- `@base64d` rejects characters after the padding.
+- `capture`, `sub` and `gsub` keep the matched value when a group name is used more than once.
+- Date functions round fractional seconds to the nearest nanosecond (`1.001 | strftime("%S.%f")` is `01.001000`).
+- `strptime` accepts the zero time instant (`"0001-01-01T00:00:00Z"`).
+- `delpaths` no longer writes to a shared input value, which was a data race when one value was used by
+  concurrent runs.
+
+Found in the audit for this release:
+
+- A module importing itself through a `search` path such as `"./"` overflowed the stack and killed the process;
+  search paths are now cleaned, so it is reported as a circular import.
+- `JqValueException.Message` and `JqHaltException.Message` threw `exceeded max depth` for a deeply nested value.
+- Values returned by a custom `IJqModuleLoader.LoadJson` are converted like `Run` inputs (`int` works, unsupported
+  types throw an `ArgumentException`).
+- `EnvironLoader` returning `null` or a `null` entry, `LoadInitModules` returning `null`, a `null` variable name and
+  a `null` search directory caused a `NullReferenceException`.
+- On .NET Framework a module name with invalid path characters threw an `ArgumentException` instead of
+  `module not found`.
+
+- Regular expressions: a quantifier after an astral character applied to half of it (`"😀😀" | test("^😀+$")` was
+  `false`), and astral characters in a class did not match (`[😀]`) or were an error (`[😀-😂]`).
+- `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `log`, `log10` and `log2` used `System.Math` and differed
+  from gojq in the last digit of many results; they now use the algorithms of the Go standard library, as do
+  `sinh`, `cosh` and `tanh` (see the README for the rest).
+- `@base64d` and `@urid` produced one U+FFFD for a truncated UTF-8 sequence instead of one for each invalid byte.
+- `nan` had the sign bit set, so `copysign(1; nan)` was `-1`.
+
+### Changed
+
+- `splits`, `split/2`, `sub` and `gsub` split the string natively, and `match`, `index`, `rindex` and `indices` on
+  strings count code points incrementally: linear instead of quadratic time on long strings.
+
 ## [0.1.0] - 2026-11-01
 
 ### Added
@@ -39,5 +91,6 @@ Found in dogfooding round 1 (`docs/dogfooding/round1.md`):
 - A custom `IJqModuleLoader` returning `null` from `LoadModule` caused a `NullReferenceException`; it is now
   reported as `module not found`.
 
-[Unreleased]: https://github.com/HanJaeJoon/JqSharp/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/HanJaeJoon/JqSharp/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/HanJaeJoon/JqSharp/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/HanJaeJoon/JqSharp/releases/tag/v0.1.0

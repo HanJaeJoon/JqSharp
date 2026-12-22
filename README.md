@@ -8,9 +8,9 @@
 JqSharp is a pure C# implementation of the [jq](https://github.com/jqlang/jq) JSON filter language.
 It is a port of [gojq](https://github.com/itchyny/gojq) by itchyny: the lexer, parser, compiler, bytecode
 interpreter and builtins follow gojq file by file, and the error messages are the same as gojq's.
-The port follows gojq `main` at [`806d7bd`](https://github.com/itchyny/gojq/commit/806d7bd) (2026-10-31,
-59 commits after v0.12.19), so it includes fixes made since that release.
-It has no dependencies (no System.Text.Json).
+The port follows gojq `main` at [`7e9ea74`](https://github.com/itchyny/gojq/commit/7e9ea74) (2026-12-22,
+11 commits after v0.12.21), so it includes fixes made since that release.
+It has no dependencies except System.Memory on netstandard2.0 (no System.Text.Json).
 
 Targets `netstandard2.0`, `netstandard2.1`, `net8.0`, and `net10.0`.
 
@@ -42,7 +42,8 @@ throws an `ArgumentException`. Outputs can share arrays and objects with the inp
 so copy a value before changing it. Enumerating the results of `Run` again runs the query again.
 
 Errors are `JqException`s: `JqParseException` for syntax errors, `JqValueException` for `error/1` (with the value),
-`JqHaltException` for `halt` and `halt_error`. Runtime errors are thrown while enumerating the results.
+`JqHaltException` for `halt` and `halt_error`. Compile errors are thrown by `Compile`, runtime errors while
+enumerating the results. Exceptions thrown by `EnvironLoader`, `InputIter` and module loaders propagate unchanged.
 
 To bound a query that may not finish (like `def f: 1 + f; f` from an untrusted user), pass a `CancellationToken`,
 the counterpart of gojq's `RunWithContext`. The token is checked before every interpreter instruction, and
@@ -67,11 +68,19 @@ foreach (object? value in code.Run(input, cts.Token)) // or code.Run(input, cts.
 
 - The first runtime error ends the enumeration; gojq's iterator can continue after an error.
 - Regular expressions use .NET `System.Text.RegularExpressions` instead of Go's RE2, so rare syntax and error
-  messages differ (`\d`, `\w`, `\s` and `$` follow .NET rules). `.` matches a whole code point as in RE2, but negated
-  classes such as `[^a]` or `\W` can match half of a surrogate pair.
+  messages differ (`\d`, `\w`, `\s` and `$` follow .NET rules). `.`, literals and positive classes match a whole code
+  point as in RE2, but negated classes such as `[^a]` or `\W` can match half of a surrogate pair. POSIX classes
+  (`[[:alpha:]]`) are not supported and do not report an error, case-insensitive matching uses .NET case folding
+  (`s` does not match `\u017f`), and a capture group inside a repetition reports its last iteration as .NET does
+  (`"aa" | match("(a*)*")`).
+- `exp`, `exp10`, `pow`, `sinh`, `cosh` and `tanh` can differ from gojq in the last digit: gojq uses the assembly `exp`
+  of the Go runtime on amd64. On subnormal numbers `log` gives the exact result, where gojq on amd64 does not.
 - Recursion over values and queries runs on the .NET thread stack, so very deep nesting fails with
-  `exceeded max depth`: about 1,000 to 5,000 levels on a default 1 MB stack (gojq accepts JSON up to 10,000 levels).
-  Run on a thread with a larger stack for deeper data.
+  `exceeded max depth`: about 700 to 5,000 levels on a 1 MB stack, depending on the operation and the runtime
+  (gojq accepts JSON up to 10,000 levels). Run on a thread with a larger stack for deeper data.
+- Strings are .NET strings and cannot hold invalid UTF-8: the bytes gojq keeps in binary strings (from `@base64d` or
+  `@urid` on data that is not UTF-8) become U+FFFD, so `"%FF" | @urid | @uri` gives `"%EF%BF%BD"` where gojq gives
+  `"%FF"`. Lone surrogates in input strings are read as U+FFFD.
 - `%Z` in `strflocaltime` prints a numeric zone name (like `+09`) since .NET does not expose zone abbreviations.
 - Not ported: the gojq command line program (and with it `debug`, `stderr`, `input_filename`), YAML, `--stream`,
   `--seq`, and custom functions (`WithFunction`, `WithIterFunction`).
@@ -79,8 +88,9 @@ foreach (object? value in code.Run(input, cts.Token)) // or code.Run(input, cts.
 ## Tests
 
 The tests run the data-driven suite of gojq (`cli/test.yaml`, converted to `tests/JqSharp.Tests/testdata/cli-cases.jsonl`)
-through the library, plus the examples of gojq's `query_test.go` and `compiler_test.go`. Cases that need the command
-line program are listed in `CliCaseTests.SkippedCases` with the reason.
+through the library, plus the examples of gojq's `query_test.go`, `compiler_test.go`,
+`compare_test.go`, `encoder_test.go` and `preview_test.go`, and the module cases of `cli/test.yaml` that need library
+paths (`ModuleLoaderTests`). Cases that need the command line program are listed in `CliCaseTests.SkippedCases` with the reason.
 
 ## License
 
