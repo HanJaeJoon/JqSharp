@@ -16,8 +16,11 @@ public class CliCaseTests
         ["input_filename function with stdin input"] = "input_filename is defined by the command",
         ["input_filename function with slurp option"] = "input_filename is defined by the command",
         ["input_filename function with null input option"] = "input_filename is defined by the command",
+        ["input_filename function with inputs from stdin and null input option"] = "input_filename is defined by the command",
+        ["input_filename function with empty stdin and null input option"] = "input_filename is defined by the command",
         ["input_filename in builtins"] = "input_filename is defined by the command",
-        ["search directory in query"] = "needs the module search paths of the command",
+        ["search directory in query"] = "needs module files; covered by ModuleLoaderTests",
+        ["search directories in query"] = "needs module files; covered by ModuleLoaderTests",
         ["module directory option parse error"] = "needs the module search paths of the command",
         ["arg and argjson options"] = "the command resolves duplicate argument names",
         ["argjson option with empty value"] = "command line argument error message",
@@ -35,6 +38,7 @@ public class CliCaseTests
         ["invalid json invalid character with multibyte characters"] = "the command prints the input position",
         ["json input error json with multibyte character in the error line"] = "the command prints the input position",
         ["match function regular expression error"] = ".NET regular expression error message differs from Go regexp",
+        ["ascii_downcase and ascii_upcase functions on binary strings"] = ".NET strings cannot hold invalid UTF-8 bytes; they decode to U+FFFD",
     };
 
     private static readonly Lazy<Dictionary<string, Dictionary<string, object?>>> Cases = new(LoadCases);

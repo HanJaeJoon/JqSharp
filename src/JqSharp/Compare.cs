@@ -8,16 +8,41 @@ internal static partial class Jq
     internal static int Compare(object? l, object? r)
     {
         EnsureStack();
+        if (l is JsonNumber ln)
+        {
+            l = ParseNumber(ln);
+        }
+        if (r is JsonNumber rn)
+        {
+            r = ParseNumber(rn);
+        }
+        switch (l)
+        {
+            case long li:
+                if (r is double rf)
+                {
+                    return CompareIntFloat(li, rf);
+                }
+                break;
+            case double lf:
+                switch (r)
+                {
+                    case long ri:
+                        return -CompareIntFloat(ri, lf);
+                    case BigInteger rb:
+                        return -CompareBigIntFloat(rb, lf);
+                }
+                break;
+            case BigInteger lb:
+                if (r is double rf2)
+                {
+                    return CompareBigIntFloat(lb, rf2);
+                }
+                break;
+        }
         return BinopTypeSwitch(l, r,
             static (l, r) => l.CompareTo(r),
-            static (l, r) =>
-            {
-                if (Lt(l, r))
-                {
-                    return -1;
-                }
-                return l == r ? 0 : 1;
-            },
+            static (l, r) => CompareFloats(l, r),
             static (l, r) => l.CompareTo(r),
             static (l, r) => CompareStrings(l, r),
             static (l, r) =>
@@ -61,6 +86,51 @@ internal static partial class Jq
                 return 0;
             },
             static (l, r) => TypeIndex(l).CompareTo(TypeIndex(r)));
+    }
+
+    private static int CompareFloats(double l, double r)
+    {
+        if (Lt(l, r))
+        {
+            return -1;
+        }
+        return l == r ? 0 : 1;
+    }
+
+    private static int CompareIntFloat(long l, double r)
+    {
+        if (-(1L << 53) <= l && l <= 1L << 53 || double.IsNaN(r))
+        {
+            return CompareFloats(l, r);
+        }
+        return CompareBigIntFloat(l, r);
+    }
+
+    private static int CompareBigIntFloat(BigInteger l, double r)
+    {
+        if (double.IsNaN(r))
+        {
+            return 1;
+        }
+        if (double.IsInfinity(r))
+        {
+            return r > 0 ? -1 : 1;
+        }
+        // Compares exactly against r = m * 2^e, like big.Float.Cmp.
+        long bits = BitConverter.DoubleToInt64Bits(r);
+        int e = (int)((bits >> 52) & 0x7FF);
+        long m = bits & 0xFFFFFFFFFFFFFL;
+        if (e == 0)
+        {
+            e = 1;
+        }
+        else
+        {
+            m |= 1L << 52;
+        }
+        e -= 1075;
+        BigInteger mb = bits < 0 ? -m : m;
+        return e >= 0 ? l.CompareTo(mb << e) : (l << -e).CompareTo(mb);
     }
 
     internal static bool Lt(double l, double r)

@@ -27,7 +27,7 @@ internal static class GoMath
     private const double InvLn2 = 1.4426950408889634;
     private const double MaxFloat64 = double.MaxValue;
 
-    private static readonly double NaN = Float64frombits(UvNaN);
+    internal static readonly double NaN = Float64frombits(UvNaN);
 
     internal static ulong Float64bits(double f)
     {
@@ -520,7 +520,7 @@ internal static class GoMath
         }
     }
 
-    private static double Log(double x)
+    internal static double Log(double x)
     {
         const double Ln2Hi = 6.93147180369123816490e-01;
         const double Ln2Lo = 1.90821492927058770002e-10;
@@ -531,20 +531,21 @@ internal static class GoMath
         const double L5 = 1.818357216161805012e-01;
         const double L6 = 1.531383769920937332e-01;
         const double L7 = 1.479819860511658591e-01;
-        if (double.IsNaN(x) || double.IsPositiveInfinity(x))
-        {
-            return x;
-        }
-        if (x < 0)
-        {
-            return NaN;
-        }
+        // Checks in the order of Go's log_amd64.s, which gojq runs; subnormals are normalized as in log.go.
         if (x == 0)
         {
             return double.NegativeInfinity;
         }
+        if (Signbit(x))
+        {
+            return NaN;
+        }
+        if (double.IsNaN(x) || double.IsPositiveInfinity(x))
+        {
+            return x;
+        }
         double f1 = Frexp(x, out int ki);
-        if (f1 < Sqrt2 / 2)
+        if (f1 <= Sqrt2 / 2)
         {
             f1 *= 2;
             ki--;
@@ -686,10 +687,6 @@ internal static class GoMath
         if (frac == 0.5)
         {
             return exp - 1;
-        }
-        if (exp == 0 || exp == 1)
-        {
-            return Log1p(x - 1) * InvLn2;
         }
         return Log(frac) * InvLn2 + exp;
     }
@@ -1080,7 +1077,7 @@ internal static class GoMath
         return 1.0 - 0.5 * zz + zz * zz * ((((((CosCoef[0] * zz) + CosCoef[1]) * zz + CosCoef[2]) * zz + CosCoef[3]) * zz + CosCoef[4]) * zz + CosCoef[5]);
     }
 
-    private static double Cos(double x)
+    internal static double Cos(double x)
     {
         if (double.IsNaN(x) || double.IsInfinity(x))
         {
@@ -1103,7 +1100,7 @@ internal static class GoMath
         return sign ? -y : y;
     }
 
-    private static double Sin(double x)
+    internal static double Sin(double x)
     {
         if (x == 0 || double.IsNaN(x))
         {
@@ -1173,6 +1170,259 @@ internal static class GoMath
             cos = -cos;
         }
         return sinSign ? -sin : sin;
+    }
+
+    private static readonly double[] TanP =
+    {
+        -1.30936939181383777646e4,
+        1.15351664838587416140e6,
+        -1.79565251976484877988e7,
+    };
+
+    private static readonly double[] TanQ =
+    {
+        1.00000000000000000000e0,
+        1.36812963470692954678e4,
+        -1.32089234440210967447e6,
+        2.50083801823357915839e7,
+        -5.38695755929454629881e7,
+    };
+
+    internal static double Tan(double x)
+    {
+        if (x == 0 || double.IsNaN(x))
+        {
+            return x;
+        }
+        if (double.IsInfinity(x))
+        {
+            return NaN;
+        }
+        bool sign = false;
+        if (x < 0)
+        {
+            x = -x;
+            sign = true;
+        }
+        double z = ReduceOctant(x, out ulong j);
+        double zz = z * z;
+        double y;
+        if (zz > 1e-14)
+        {
+            y = z + z * (zz * (((TanP[0] * zz) + TanP[1]) * zz + TanP[2]) / ((((zz + TanQ[1]) * zz + TanQ[2]) * zz + TanQ[3]) * zz + TanQ[4]));
+        }
+        else
+        {
+            y = z;
+        }
+        if ((j & 2) == 2)
+        {
+            y = -1 / y;
+        }
+        return sign ? -y : y;
+    }
+
+    // --- Inverse trigonometric functions ---
+
+    private static double Xatan(double x)
+    {
+        const double P0 = -8.750608600031904122785e-01;
+        const double P1 = -1.615753718733365076637e+01;
+        const double P2 = -7.500855792314704667340e+01;
+        const double P3 = -1.228866684490136173410e+02;
+        const double P4 = -6.485021904942025371773e+01;
+        const double Q0 = +2.485846490142306297962e+01;
+        const double Q1 = +1.650270098316988542046e+02;
+        const double Q2 = +4.328810604912902668951e+02;
+        const double Q3 = +4.853903996359136964868e+02;
+        const double Q4 = +1.945506571482613964425e+02;
+        double z = x * x;
+        z = z * ((((P0 * z + P1) * z + P2) * z + P3) * z + P4) / (((((z + Q0) * z + Q1) * z + Q2) * z + Q3) * z + Q4);
+        z = x * z + x;
+        return z;
+    }
+
+    private static double Satan(double x)
+    {
+        const double Morebits = 6.123233995736765886130e-17;
+        const double Tan3pio8 = 2.41421356237309504880;
+        if (x <= 0.66)
+        {
+            return Xatan(x);
+        }
+        if (x > Tan3pio8)
+        {
+            return Pi / 2 - Xatan(1 / x) + Morebits;
+        }
+        return Pi / 4 + Xatan((x - 1) / (x + 1)) + 0.5 * Morebits;
+    }
+
+    internal static double Atan(double x)
+    {
+        if (x == 0)
+        {
+            return x;
+        }
+        if (x > 0)
+        {
+            return Satan(x);
+        }
+        return -Satan(-x);
+    }
+
+    internal static double Asin(double x)
+    {
+        if (x == 0)
+        {
+            return x;
+        }
+        bool sign = false;
+        if (x < 0)
+        {
+            x = -x;
+            sign = true;
+        }
+        if (x > 1)
+        {
+            return NaN;
+        }
+        double temp = Math.Sqrt(1 - x * x);
+        if (x > 0.7)
+        {
+            temp = Pi / 2 - Satan(temp / x);
+        }
+        else
+        {
+            temp = Satan(x / temp);
+        }
+        return sign ? -temp : temp;
+    }
+
+    internal static double Acos(double x)
+    {
+        return Pi / 2 - Asin(x);
+    }
+
+    internal static double Atan2(double y, double x)
+    {
+        const double ThreePi4 = 2.356194490192345;
+        if (double.IsNaN(y) || double.IsNaN(x))
+        {
+            return NaN;
+        }
+        if (y == 0)
+        {
+            if (x >= 0 && !Signbit(x))
+            {
+                return Copysign(0, y);
+            }
+            return Copysign(Pi, y);
+        }
+        if (x == 0)
+        {
+            return Copysign(Pi / 2, y);
+        }
+        if (double.IsInfinity(x))
+        {
+            if (double.IsPositiveInfinity(x))
+            {
+                return double.IsInfinity(y) ? Copysign(Pi / 4, y) : Copysign(0, y);
+            }
+            return double.IsInfinity(y) ? Copysign(ThreePi4, y) : Copysign(Pi, y);
+        }
+        if (double.IsInfinity(y))
+        {
+            return Copysign(Pi / 2, y);
+        }
+        double q = Atan(y / x);
+        if (x < 0)
+        {
+            return q <= 0 ? q + Pi : q - Pi;
+        }
+        return q;
+    }
+
+    // --- Hyperbolic functions ---
+
+    internal static double Sinh(double x)
+    {
+        const double P0 = -0.6307673640497716991184787251e+6;
+        const double P1 = -0.8991272022039509355398013511e+5;
+        const double P2 = -0.2894211355989563807284660366e+4;
+        const double P3 = -0.2630563213397497062819489e+2;
+        const double Q0 = -0.6307673640497716991212077277e+6;
+        const double Q1 = 0.1521517378790019070696485176e+5;
+        const double Q2 = -0.173678953558233699533450911e+3;
+        bool sign = false;
+        if (x < 0)
+        {
+            x = -x;
+            sign = true;
+        }
+        double temp;
+        if (x > 21)
+        {
+            temp = Math.Exp(x) * 0.5;
+        }
+        else if (x > 0.5)
+        {
+            double ex = Math.Exp(x);
+            temp = (ex - 1 / ex) * 0.5;
+        }
+        else
+        {
+            double sq = x * x;
+            temp = (((P3 * sq + P2) * sq + P1) * sq + P0) * x;
+            temp = temp / (((sq + Q2) * sq + Q1) * sq + Q0);
+        }
+        return sign ? -temp : temp;
+    }
+
+    internal static double Cosh(double x)
+    {
+        x = Math.Abs(x);
+        if (x > 21)
+        {
+            return Math.Exp(x) * 0.5;
+        }
+        double ex = Math.Exp(x);
+        return (ex + 1 / ex) * 0.5;
+    }
+
+    private static readonly double[] TanhP =
+    {
+        -9.64399179425052238628e-1,
+        -9.92877231001918586564e1,
+        -1.61468768441708447952e3,
+    };
+
+    private static readonly double[] TanhQ =
+    {
+        1.12811678491632931402e2,
+        2.23548839060100448583e3,
+        4.84406305325125486048e3,
+    };
+
+    internal static double Tanh(double x)
+    {
+        const double MaxLog = 8.8029691931113054295988e+01;
+        double z = Math.Abs(x);
+        if (z > 0.5 * MaxLog)
+        {
+            return x < 0 ? -1 : 1;
+        }
+        if (z >= 0.625)
+        {
+            double s = Math.Exp(2 * z);
+            z = 1 - 2 / (s + 1);
+            return x < 0 ? -z : z;
+        }
+        if (x == 0)
+        {
+            return x;
+        }
+        double sq = x * x;
+        return x + x * sq * ((TanhP[0] * sq + TanhP[1]) * sq + TanhP[2]) / (((sq + TanhQ[0]) * sq + TanhQ[1]) * sq + TanhQ[2]);
     }
 
     // --- Gamma ---

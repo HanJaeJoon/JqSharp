@@ -38,6 +38,7 @@ internal sealed class Compiler
     private ScopeInfo _builtinScope = null!;
     private List<ScopeInfo> _scopes = new();
     private int _scopecnt;
+    private HashSet<(string, string)>? _importing;
 
     private Compiler(JqCompilerOptions? options)
     {
@@ -56,15 +57,15 @@ internal sealed class Compiler
         Action setscope = c.Lazy(() => new Code(Opcode.Scope, new ScopeRef(scope.Id, scope.VariableCnt, 0)));
         foreach (string name in c._variables)
         {
-            if (!new Lexer(name).ValidVarName())
+            if (name is null || !new Lexer(name).ValidVarName())
             {
-                throw new VariableNameError(name);
+                throw new VariableNameError(name ?? "");
             }
             c.Append(new Code(Opcode.Store, c.PushVariable(name)));
         }
         if (c._moduleLoader != null)
         {
-            foreach (JqQuery m in c._moduleLoader.LoadInitModules())
+            foreach (JqQuery m in c._moduleLoader.LoadInitModules() ?? Enumerable.Empty<JqQuery>())
             {
                 c.CompileModule(m, "");
             }
@@ -91,6 +92,7 @@ internal sealed class Compiler
 
     private void CompileImport(Import i)
     {
+        Jq.EnsureStack();
         string path = i.ImportPath != "" ? i.ImportPath : i.IncludePath;
         string alias = i.ImportAlias;
         if (_moduleLoader == null)
@@ -99,15 +101,28 @@ internal sealed class Compiler
         }
         if (alias.StartsWith("$", StringComparison.Ordinal))
         {
-            object? vals = _moduleLoader.LoadJson(path, i.Meta?.ToValue());
+            object? vals = JqValue.Normalize(_moduleLoader.LoadJson(path, i.Meta?.ToValue()));
             Append(new Code(Opcode.Push, vals));
             Append(new Code(Opcode.Store, PushVariable(alias)));
             Append(new Code(Opcode.Push, vals));
             Append(new Code(Opcode.Store, PushVariable(alias + "::" + alias.Substring(1))));
             return;
         }
-        JqQuery q = _moduleLoader.LoadModule(path, i.Meta?.ToValue()) ?? throw ModuleNotFound(path);
-        CompileModule(q, alias);
+        (string, string) key = (path, i.Meta?.ToString() ?? "");
+        _importing ??= new HashSet<(string, string)>();
+        if (!_importing.Add(key))
+        {
+            throw new SimpleError("circular import of " + Encoder.Marshal(path));
+        }
+        try
+        {
+            JqQuery q = _moduleLoader.LoadModule(path, i.Meta?.ToValue()) ?? throw ModuleNotFound(path);
+            CompileModule(q, alias);
+        }
+        finally
+        {
+            _importing.Remove(key);
+        }
     }
 
     // A custom loader returning null instead of throwing.
@@ -301,7 +316,7 @@ internal sealed class Compiler
                     {
                         if (arg[0] == '$')
                         {
-                            VarRef w = CreateVariable(arg.Substring(1));
+                            VarRef w = NewVariable();
                             Append(new Code(Opcode.Store, w));
                             vis.Add((arg, w));
                         }
@@ -662,7 +677,7 @@ internal sealed class Compiler
                 {
                     if ((key = kv.KeyString.Str) == "")
                     {
-                        CompileString(kv.KeyString, null);
+                        CompileString(kv.KeyString);
                     }
                 }
                 else if (kv.KeyQuery != null)
@@ -933,10 +948,10 @@ internal sealed class Compiler
                 CompileUnary(e.Unary!);
                 return;
             case TermType.Format:
-                CompileFormat(e.Format, e.Str);
+                CompileFormat(e.Format);
                 return;
             case TermType.String:
-                CompileString(e.Str!, null);
+                CompileString(e.Str!);
                 return;
             case TermType.If:
                 CompileIf(e.If!);
@@ -1039,12 +1054,12 @@ internal sealed class Compiler
                 Dictionary<string, object?> env = new();
                 if (_environLoader != null)
                 {
-                    foreach (string kv in _environLoader())
+                    foreach (string? kv in _environLoader() ?? Enumerable.Empty<string>())
                     {
-                        int i = kv.IndexOf('=');
+                        int i = kv?.IndexOf('=') ?? -1;
                         if (i > 0)
                         {
-                            env[kv.Substring(0, i)] = kv.Substring(i + 1);
+                            env[kv!.Substring(0, i)] = kv.Substring(i + 1);
                         }
                     }
                 }
@@ -1155,6 +1170,9 @@ internal sealed class Compiler
                 }
                 case "_match":
                     CompileCallInternal(new CallFunc(FuncMatch, argc, e.Name), args, true, -1);
+                    return;
+                case "_splits":
+                    CompileCallInternal(new CallFunc(FuncSplits, argc, e.Name), args, true, -1);
                     return;
                 default:
                     CompileCall(e.Name, args);
@@ -1435,6 +1453,11 @@ internal sealed class Compiler
         return Jq.FuncMatch(v, args[0], args[1], args[2], _regexpCache);
     }
 
+    private object? FuncSplits(object? v, object?[] args)
+    {
+        return Jq.FuncSplits(v, args[0], args[1], args[2], _regexpCache);
+    }
+
     private void CompileObject(ObjectTerm e)
     {
         if (e.KeyVals == null || e.KeyVals.Count == 0)
@@ -1524,7 +1547,7 @@ internal sealed class Compiler
             else
             {
                 Append(new Code(Opcode.Load, v));
-                CompileString(key, null);
+                CompileString(key);
                 if (kv.Val == null)
                 {
                     Append(new Code(Opcode.Dup));
@@ -1625,19 +1648,13 @@ internal sealed class Compiler
         }
     }
 
-    private void CompileFormat(string format, StringTerm? str)
+    private void CompileFormat(string format)
     {
-        FuncCall f = FormatToFunc(format) ?? new FuncCall
+        CompileString(new StringTerm
         {
-            Name = "format",
-            Args = new List<JqQuery> { new() { Term = new Term { Type = TermType.String, Str = new StringTerm { Str = format.Substring(1) } } } },
-        };
-        if (str == null)
-        {
-            CompileFunc(f);
-            return;
-        }
-        CompileString(str, f);
+            Format = format,
+            Queries = new List<JqQuery> { new() { Term = new Term { Type = TermType.Identity } } },
+        });
     }
 
     internal static FuncCall? FormatToFunc(string format)
@@ -1659,14 +1676,22 @@ internal sealed class Compiler
         return name == null ? null : new FuncCall { Name = name };
     }
 
-    private void CompileString(StringTerm s, FuncCall? f)
+    private void CompileString(StringTerm s)
     {
         if (s.Queries == null)
         {
             Append(new Code(Opcode.Const, s.Str));
             return;
         }
-        f ??= new FuncCall { Name = "tostring" };
+        FuncCall f = new() { Name = "tostring" };
+        if (s.Format != "")
+        {
+            f = FormatToFunc(s.Format) ?? new FuncCall
+            {
+                Name = "format",
+                Args = new List<JqQuery> { new() { Term = new Term { Type = TermType.String, Str = new StringTerm { Str = s.Format.Substring(1) } } } },
+            };
+        }
         JqQuery? q = null;
         foreach (JqQuery part in s.Queries)
         {

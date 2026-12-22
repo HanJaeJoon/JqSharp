@@ -68,7 +68,26 @@ public class JqValueException : JqException
     public int ExitCode { get; }
 
     /// <inheritdoc/>
-    public override string Message => Value is string s ? "error: " + s : "error: " + Encoder.Marshal(Value);
+    public override string Message
+    {
+        get
+        {
+            if (Value is string s)
+            {
+                return "error: " + s;
+            }
+            string? json = null;
+            try
+            {
+                json = Encoder.Marshal(Value);
+            }
+            catch (JqException)
+            {
+                // too deep to encode; preview it after the catch, where the stack is unwound
+            }
+            return "error: " + (json ?? Jq.Preview(Value));
+        }
+    }
 }
 
 /// <summary>

@@ -33,7 +33,9 @@ public interface IJqModuleLoader
 /// Loads modules from the file system, searching the given directories.
 /// </summary>
 /// <remarks>
-/// Modules can extend the search with a <c>"search"</c> path in their metadata, which may lead outside the directories.
+/// A <c>"search"</c> path, or array of paths, in the metadata of an import directive replaces the directories for that
+/// import. Relative paths are resolved from the directory of the importing module, or from the current directory in
+/// the main query, and may lead outside the directories.
 /// </remarks>
 public sealed class JqModuleLoader : IJqModuleLoader
 {
@@ -101,13 +103,20 @@ public sealed class JqModuleLoader : IJqModuleLoader
     private string LookupModule(string name, string extension, Dictionary<string, object?>? meta)
     {
         List<string> paths = _paths;
-        if (meta != null && meta.TryGetValue("search", out object? search) && search is string s)
+        if (meta != null && meta.TryGetValue("search", out object? search))
         {
-            string p = ResolvePath(s, "");
-            if (p != "")
+            List<object?> searches = search as List<object?> ?? new List<object?> { search };
+            paths = new List<string>();
+            foreach (object? path in searches)
             {
-                paths = new List<string> { p };
-                paths.AddRange(_paths);
+                if (path is string s)
+                {
+                    string p = ResolvePath(s, "");
+                    if (p != "")
+                    {
+                        paths.Add(p);
+                    }
+                }
             }
         }
         foreach (string dir in paths)
@@ -118,7 +127,7 @@ public sealed class JqModuleLoader : IJqModuleLoader
             {
                 return path;
             }
-            path = dir + Path.DirectorySeparatorChar + name + Path.DirectorySeparatorChar + Path.GetFileName(name) + extension;
+            path = dir + Path.DirectorySeparatorChar + name + Path.DirectorySeparatorChar + name.Substring(name.LastIndexOfAny(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }) + 1) + extension;
             if (File.Exists(path))
             {
                 return path;
@@ -148,16 +157,23 @@ public sealed class JqModuleLoader : IJqModuleLoader
                 }
                 foreach (ConstObjectKeyVal e in i.Meta.KeyVals)
                 {
-                    if ((e.Key == "search" || e.KeyString == "search") && e.Val.TryToString(out string p))
+                    if (e.Key == "search" || e.KeyString == "search")
                     {
-                        p = ResolvePath(p, dir);
-                        if (p != "")
+                        List<ConstTerm> vs = e.Val.Array != null ? e.Val.Array.Elems ?? new List<ConstTerm>() : new List<ConstTerm> { e.Val };
+                        foreach (ConstTerm v in vs)
                         {
-                            e.Val.Str = p;
-                        }
-                        else
-                        {
-                            e.Val.Null = true;
+                            if (v.TryToString(out string p))
+                            {
+                                p = ResolvePath(p, dir);
+                                if (p != "")
+                                {
+                                    v.Str = p;
+                                }
+                                else
+                                {
+                                    v.Null = true;
+                                }
+                            }
                         }
                     }
                 }
@@ -168,23 +184,47 @@ public sealed class JqModuleLoader : IJqModuleLoader
 
     private static string ResolvePath(string path, string dir)
     {
-        if (path == "")
+        if (string.IsNullOrEmpty(path))
         {
             return "";
         }
         if (path.StartsWith("~/", StringComparison.Ordinal))
         {
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            return home == "" ? "" : Path.Combine(home, path.Substring(2));
+            return home == "" ? "" : Clean(Path.Combine(home, path.Substring(2)));
         }
         if (path.StartsWith("$ORIGIN/", StringComparison.Ordinal))
         {
-            return Path.Combine(AppContext.BaseDirectory, path.Substring(8));
+            return Clean(Path.Combine(AppContext.BaseDirectory, path.Substring(8)));
         }
         if (Path.IsPathRooted(path))
         {
             return path;
         }
-        return dir == "" ? path : Path.Combine(dir, path);
+        return dir == "" ? path : Clean(Path.Combine(dir, path));
+    }
+
+    // Like Go's filepath.Clean: drops "." and "name/.." elements, so a directory always gets the same name.
+    private static string Clean(string path)
+    {
+        string root = Path.GetPathRoot(path) ?? "";
+        List<string> parts = new();
+        foreach (string part in path.Substring(root.Length).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+        {
+            if (part == "" || part == ".")
+            {
+                continue;
+            }
+            if (part == ".." && parts.Count > 0 && parts[parts.Count - 1] != "..")
+            {
+                parts.RemoveAt(parts.Count - 1);
+            }
+            else if (part != ".." || root == "")
+            {
+                parts.Add(part);
+            }
+        }
+        string s = root + string.Join(Path.DirectorySeparatorChar.ToString(), parts);
+        return s == "" ? "." : s;
     }
 }

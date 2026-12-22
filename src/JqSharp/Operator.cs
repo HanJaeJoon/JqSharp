@@ -182,6 +182,14 @@ internal static partial class Jq
 
     internal static object? FuncOpAdd(object? l, object? r)
     {
+        if (l == null)
+        {
+            return r;
+        }
+        else if (r == null)
+        {
+            return l;
+        }
         return BinopTypeSwitch<object?>(l, r,
             static (l, r) =>
             {
@@ -227,18 +235,7 @@ internal static partial class Jq
                 }
                 return m;
             },
-            static (l, r) =>
-            {
-                if (l == null)
-                {
-                    return r;
-                }
-                if (r == null)
-                {
-                    return l;
-                }
-                return new BinopTypeError("add", l, r);
-            });
+            static (l, r) => new BinopTypeError("add", l, r));
     }
 
     internal static object? FuncOpSub(object? l, object? r)
@@ -416,7 +413,7 @@ internal static partial class Jq
             {
                 if (double.IsNaN(l) || double.IsNaN(r))
                 {
-                    return double.NaN;
+                    return GoMath.NaN;
                 }
                 long ri = FloatToInt(r);
                 if (ri == 0)

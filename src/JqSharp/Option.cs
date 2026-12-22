@@ -19,14 +19,15 @@ public sealed class JqCompilerOptions
     public IReadOnlyList<string>? Variables { get; set; }
 
     /// <summary>
-    /// Returns the environment as <c>NAME=value</c> strings for <c>$ENV</c> and <c>env</c>; it is called at compile time.
+    /// Returns the environment as <c>NAME=value</c> strings for <c>$ENV</c> and <c>env</c>; it is called by
+    /// <c>Compile</c> once for each <c>$ENV</c> or <c>env</c> in the query.
     /// The process environment is not visible by default.
     /// </summary>
     public Func<IEnumerable<string>>? EnvironLoader { get; set; }
 
     /// <summary>
-    /// The values <c>input</c> and <c>inputs</c> read. They are not allowed without it. The sequence is enumerated
-    /// once, lazily, and shared by every run of the compiled code.
+    /// The values <c>input</c> and <c>inputs</c> read. They are not allowed without it. <c>Compile</c> gets its
+    /// enumerator once; the values are read lazily and shared by every run of the compiled code.
     /// </summary>
     public IEnumerable<object?>? InputIter { get; set; }
 

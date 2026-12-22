@@ -107,6 +107,31 @@ public class QueryTests
     }
 
     [Fact]
+    public void Should_DistinguishEmptyArrayAndObject_When_TrackingPaths()
+    {
+        JqCode code = JqQuery.Parse("path(., $x)").Compile(new JqCompilerOptions { Variables = new[] { "$x" } });
+        (object? Input, object? X, string Expected)[] testCases =
+        {
+            (new List<object?>(), new Dictionary<string, object?>(), "invalid path against: object ({})"),
+            (new Dictionary<string, object?>(), new List<object?>(), "invalid path against: array ([])"),
+        };
+        foreach ((object? input, object? x, string expected) in testCases)
+        {
+            List<object?> got = new();
+            JqException err = Assert.ThrowsAny<JqException>(() =>
+            {
+                foreach (object? v in code.Run(input, x))
+                {
+                    got.Add(v);
+                }
+            });
+
+            Assert.Equal(new object?[] { new List<object?>() }, got);
+            Assert.Equal(expected, err.Message);
+        }
+    }
+
+    [Fact]
     public void Should_ReportIteratorError_When_IteratingNull()
     {
         JqException err = Assert.ThrowsAny<JqException>(() => Run(".[]", null));
@@ -193,6 +218,9 @@ public class QueryTests
             ". as [$a, {$b, c: $c, \"d\": $d, (.e): $e, $f: [$g]}] ?// $h | $a",
             ". as {\"a\\(.b)c\": $d} | $d",
             "\"a\\(.b)c\\(\"d\\(.e)f\")g\", @base64 \"a\\(.b)c\", @json",
+            ". as {@base64 \"a\\(.b)c\": $d, @text \"e\": $f} | $d",
+            ".@base64 \"a\\(.b)c\".@text \"d\" | .e.@json \"f\\(.g)\"?",
+            "{@base64 \"a\\(.b)c\": 1, @text \"d\", @json \"e\\(.f)\"}",
             ".a.\"b\".[\"c\"].\"d\\(.e)f\", . .a, 0 .a, ..[]",
             "{a: 1, \"b\": 2, \"c\\(.d)e\": 3, (.f): 4, $g, h}",
         };

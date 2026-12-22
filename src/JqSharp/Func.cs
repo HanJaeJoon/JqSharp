@@ -61,9 +61,9 @@ internal static partial class Jq
         ["reverse"] = ArgFunc0(FuncReverse),
         ["contains"] = ArgFunc1(FuncContains),
         ["inside"] = ArgFunc1(static (v, x) => FuncContains(x, v)),
-        ["indices"] = ArgFunc1(static (v, x) => IndexFunc("indices", v, x, Indices)),
-        ["index"] = ArgFunc1(static (v, x) => IndexFunc("index", v, x, IndexOf)),
-        ["rindex"] = ArgFunc1(static (v, x) => IndexFunc("rindex", v, x, RindexOf)),
+        ["indices"] = ArgFunc1(static (v, x) => IndexFunc("indices", v, x, Indices, StringIndices)),
+        ["index"] = ArgFunc1(static (v, x) => IndexFunc("index", v, x, IndexOf, StringIndexOf)),
+        ["rindex"] = ArgFunc1(static (v, x) => IndexFunc("rindex", v, x, RindexOf, StringRindexOf)),
         ["startswith"] = ArgFunc1(static (v, x) => StringFunc1("startswith", v, x, static (s, t) => s.StartsWith(t, StringComparison.Ordinal))),
         ["endswith"] = ArgFunc1(static (v, x) => StringFunc1("endswith", v, x, static (s, t) => s.EndsWith(t, StringComparison.Ordinal))),
         ["ltrimstr"] = ArgFunc1(static (v, x) => StringFunc1("ltrimstr", v, x, static (s, t) => TrimPrefix(s, t))),
@@ -116,15 +116,15 @@ internal static partial class Jq
         ["_group_by"] = ArgFunc1(FuncGroupBy),
         ["unique"] = ArgFunc0(static v => UniqueBy("unique", v, v)),
         ["_unique_by"] = ArgFunc1(static (v, x) => UniqueBy("unique_by", v, x)),
-        ["sin"] = MathFunc("sin", Math.Sin),
-        ["cos"] = MathFunc("cos", Math.Cos),
-        ["tan"] = MathFunc("tan", Math.Tan),
-        ["asin"] = MathFunc("asin", Math.Asin),
-        ["acos"] = MathFunc("acos", Math.Acos),
-        ["atan"] = MathFunc("atan", Math.Atan),
-        ["sinh"] = MathFunc("sinh", Math.Sinh),
-        ["cosh"] = MathFunc("cosh", Math.Cosh),
-        ["tanh"] = MathFunc("tanh", Math.Tanh),
+        ["sin"] = MathFunc("sin", GoMath.Sin),
+        ["cos"] = MathFunc("cos", GoMath.Cos),
+        ["tan"] = MathFunc("tan", GoMath.Tan),
+        ["asin"] = MathFunc("asin", GoMath.Asin),
+        ["acos"] = MathFunc("acos", GoMath.Acos),
+        ["atan"] = MathFunc("atan", GoMath.Atan),
+        ["sinh"] = MathFunc("sinh", GoMath.Sinh),
+        ["cosh"] = MathFunc("cosh", GoMath.Cosh),
+        ["tanh"] = MathFunc("tanh", GoMath.Tanh),
         ["asinh"] = MathFunc("asinh", GoMath.Asinh),
         ["acosh"] = MathFunc("acosh", GoMath.Acosh),
         ["atanh"] = MathFunc("atanh", GoMath.Atanh),
@@ -144,8 +144,8 @@ internal static partial class Jq
         ["expm1"] = MathFunc("expm1", GoMath.Expm1),
         ["frexp"] = ArgFunc0(FuncFrexp),
         ["modf"] = ArgFunc0(FuncModf),
-        ["log"] = MathFunc("log", Math.Log),
-        ["log10"] = MathFunc("log10", static x => Math.Log(x) * InvLn10),
+        ["log"] = MathFunc("log", GoMath.Log),
+        ["log10"] = MathFunc("log10", static x => GoMath.Log(x) * InvLn10),
         ["log1p"] = MathFunc("log1p", GoMath.Log1p),
         ["log2"] = MathFunc("log2", GoMath.Log2),
         ["logb"] = MathFunc("logb", GoMath.Logb),
@@ -158,10 +158,10 @@ internal static partial class Jq
         ["j1"] = MathFunc("j1", GoMath.J1),
         ["y0"] = MathFunc("y0", GoMath.Y0),
         ["y1"] = MathFunc("y1", GoMath.Y1),
-        ["atan2"] = MathFunc2("atan2", Math.Atan2),
+        ["atan2"] = MathFunc2("atan2", GoMath.Atan2),
         ["copysign"] = MathFunc2("copysign", GoMath.Copysign),
         ["drem"] = MathFunc2("drem", FuncDrem),
-        ["fdim"] = MathFunc2("fdim", GoMath.Dim),
+        ["fdim"] = MathFunc2("fdim", FuncFdim),
         ["fmax"] = MathFunc2("fmax", static (l, r) => double.IsNaN(l) ? r : double.IsNaN(r) ? l : Math.Max(l, r)),
         ["fmin"] = MathFunc2("fmin", static (l, r) => double.IsNaN(l) ? r : double.IsNaN(r) ? l : Math.Min(l, r)),
         ["fmod"] = MathFunc2("fmod", static (l, r) => l % r),
@@ -177,9 +177,9 @@ internal static partial class Jq
         ["pow"] = MathFunc2("pow", GoMath.Pow),
         ["fma"] = MathFunc3("fma", GoMath.FMA),
         ["infinite"] = ArgFunc0(static _ => double.PositiveInfinity),
-        ["isfinite"] = ArgFunc0(static v => ToFloat64(v, out double x) && !double.IsInfinity(x)),
+        ["isfinite"] = ArgFunc0(static v => ToFloat64(v, out double x) && !double.IsInfinity(x) && !double.IsNaN(x)),
         ["isinfinite"] = ArgFunc0(static v => ToFloat64(v, out double x) && double.IsInfinity(x)),
-        ["nan"] = ArgFunc0(static _ => double.NaN),
+        ["nan"] = ArgFunc0(static _ => GoMath.NaN),
         ["isnan"] = ArgFunc0(static v => ToFloat64(v, out double x) && double.IsNaN(x)),
         ["isnormal"] = ArgFunc0(FuncIsnormal),
         ["setpath"] = ArgFunc2(static (v, p, n) => Setpath(v, p, n, null)),
@@ -195,6 +195,7 @@ internal static partial class Jq
         ["strptime"] = ArgFunc1(FuncStrptime),
         ["now"] = ArgFunc0(static _ => TimeToEpoch(GoTime.Now())),
         ["_match"] = ArgFunc3(null),
+        ["_splits"] = ArgFunc3(null),
         ["_captures"] = ArgFunc0(FuncCaptures),
         ["error"] = new Function(ArgCount0 | ArgCount1, false, static (v, args) => new JqValueException(args.Length > 0 ? args[0] : v, 5)),
         ["halt"] = ArgFunc0(static _ => new JqHaltException(null, 0)),
@@ -498,7 +499,14 @@ internal static partial class Jq
 
     internal static string ToStr(object? v)
     {
-        return v as string ?? Encoder.Marshal(v);
+        return v switch
+        {
+            string s => s,
+            long i => i.ToString(CultureInfo.InvariantCulture),
+            BigInteger b => b.ToString(CultureInfo.InvariantCulture),
+            JsonNumber n => n.Value,
+            _ => Encoder.Marshal(v),
+        };
     }
 
     private static object? FuncReverse(object? v)
@@ -517,7 +525,7 @@ internal static partial class Jq
         EnsureStack();
         return BinopTypeSwitch<object?>(v, x,
             static (l, r) => l == r,
-            static (l, r) => l == r,
+            (l, r) => l == r && Compare(v, x) == 0,
             static (l, r) => l == r,
             static (l, r) => l.Contains(r),
             static (l, r) =>
@@ -587,6 +595,57 @@ internal static partial class Jq
         return rs;
     }
 
+    private static object? StringIndices(string s, string t)
+    {
+        List<object?> rs = new();
+        if (t == "")
+        {
+            return rs;
+        }
+        int i = 0;
+        long n = 0;
+        while (true)
+        {
+            int j = s.IndexOf(t, i, StringComparison.Ordinal);
+            if (j < 0)
+            {
+                return rs;
+            }
+            n += CodePointCount(s, i, j);
+            rs.Add(n);
+            i = j + (char.IsSurrogatePair(s, j) ? 2 : 1);
+            n++;
+        }
+    }
+
+    private static object? StringIndexOf(string s, string t)
+    {
+        if (t == "")
+        {
+            return null;
+        }
+        int i = s.IndexOf(t, StringComparison.Ordinal);
+        if (i >= 0)
+        {
+            return (long)CodePointCount(s, 0, i);
+        }
+        return null;
+    }
+
+    private static object? StringRindexOf(string s, string t)
+    {
+        if (t == "")
+        {
+            return null;
+        }
+        int i = s.LastIndexOf(t, StringComparison.Ordinal);
+        if (i >= 0)
+        {
+            return (long)CodePointCount(s, 0, i);
+        }
+        return null;
+    }
+
     private static object? IndexOf(List<object?> vs, List<object?> xs)
     {
         if (xs.Count == 0)
@@ -619,7 +678,7 @@ internal static partial class Jq
         return null;
     }
 
-    private static object? IndexFunc(string name, object? v, object? x, Func<List<object?>, List<object?>, object?> f)
+    private static object? IndexFunc(string name, object? v, object? x, Func<List<object?>, List<object?>, object?> f, Func<string, string, object?> g)
     {
         switch (v)
         {
@@ -630,7 +689,12 @@ internal static partial class Jq
             case string s:
                 if (x is string t)
                 {
-                    return f(Explode(s), Explode(t));
+                    // Lone surrogates become U+FFFD in Explode, so they match each other.
+                    if (HasLoneSurrogate(s) || HasLoneSurrogate(t))
+                    {
+                        return f(Explode(s), Explode(t));
+                    }
+                    return g(s, t);
                 }
                 return new Func1TypeError(name, v, x);
             default:
@@ -660,16 +724,38 @@ internal static partial class Jq
     // Counts code points; a lone surrogate counts as one, like an invalid byte in Go.
     internal static int CodePointCount(string s)
     {
+        return CodePointCount(s, 0, s.Length);
+    }
+
+    // Counts code points in s[start:end], as CodePointCount(s.Substring(start, end - start)) without the copy.
+    private static int CodePointCount(string s, int start, int end)
+    {
         int n = 0;
-        for (int i = 0; i < s.Length; i++)
+        for (int i = start; i < end; i++)
         {
-            if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+            if (char.IsHighSurrogate(s[i]) && i + 1 < end && char.IsLowSurrogate(s[i + 1]))
             {
                 i++;
             }
             n++;
         }
         return n;
+    }
+
+    private static bool HasLoneSurrogate(string s)
+    {
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+            {
+                i++;
+            }
+            else if (char.IsSurrogate(s[i]))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Returns the UTF-16 index of the code point at index cp (or s.Length past the end).
@@ -711,6 +797,10 @@ internal static partial class Jq
         StringBuilder sb = new(vs.Count);
         foreach (object? x in vs)
         {
+            if (x is double f && double.IsNaN(f))
+            {
+                return new Func0TypeError("implode", vs);
+            }
             if (!ToInt(x, out long r))
             {
                 return new Func0TypeError("implode", vs);
@@ -773,15 +863,16 @@ internal static partial class Jq
 
     private static string MapAscii(string s, char from, char to, int delta)
     {
-        char[] cs = s.ToCharArray();
-        for (int i = 0; i < cs.Length; i++)
+        char[]? cs = null;
+        for (int i = 0; i < s.Length; i++)
         {
-            if (cs[i] >= from && cs[i] <= to)
+            if (s[i] >= from && s[i] <= to)
             {
-                cs[i] = (char)(cs[i] + delta);
+                cs ??= s.ToCharArray();
+                cs[i] = (char)(s[i] + delta);
             }
         }
-        return new string(cs);
+        return cs == null ? s : new string(cs);
     }
 
     private static object? FuncFromJson(object? v)
@@ -900,7 +991,7 @@ internal static partial class Jq
             bytes.Add((byte)((HexValue(src[i + 1]) << 4) | HexValue(src[i + 2])));
             i += 2;
         }
-        return Encoding.UTF8.GetString(bytes.ToArray());
+        return DecodeUtf8(bytes.ToArray());
     }
 
     private static bool IsHexByte(byte b)
@@ -911,6 +1002,47 @@ internal static partial class Jq
     private static int HexValue(byte b)
     {
         return b <= '9' ? b - '0' : (b | 0x20) - 'a' + 10;
+    }
+
+    // Like Go's utf8.DecodeRune, each byte of an invalid sequence becomes its own U+FFFD; Encoding.UTF8 merges them.
+    private static string DecodeUtf8(byte[] b)
+    {
+        StringBuilder sb = new(b.Length);
+        int i = 0;
+        while (i < b.Length)
+        {
+            int c = b[i];
+            if (c < 0x80)
+            {
+                sb.Append((char)c);
+                i++;
+                continue;
+            }
+            int n = c < 0xC2 ? 0 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : c < 0xF5 ? 4 : 0;
+            // The second byte range excludes overlong forms, surrogates and code points above U+10FFFF.
+            int lo = c == 0xE0 ? 0xA0 : c == 0xF0 ? 0x90 : 0x80;
+            int hi = c == 0xED ? 0x9F : c == 0xF4 ? 0x8F : 0xBF;
+            int r = c & (0x7F >> n);
+            int k = 1;
+            for (; k < n && i + k < b.Length; k++)
+            {
+                int cc = b[i + k];
+                if (cc < (k == 1 ? lo : 0x80) || cc > (k == 1 ? hi : 0xBF))
+                {
+                    break;
+                }
+                r = (r << 6) | (cc & 0x3F);
+            }
+            if (n == 0 || k < n)
+            {
+                sb.Append('\uFFFD');
+                i++;
+                continue;
+            }
+            sb.Append(char.ConvertFromUtf32(r));
+            i += n;
+        }
+        return sb.ToString();
     }
 
     private static object? FormatJoin(string typ, object? v, string sep, Func<string, string> escape)
@@ -942,12 +1074,7 @@ internal static partial class Jq
 
     private static object? FuncToBase64d(object? v)
     {
-        string x = ToStr(v);
-        int pad = x.IndexOf('=');
-        if (pad >= 0)
-        {
-            x = x.Substring(0, pad);
-        }
+        string x = ToStr(v).TrimEnd('=');
         byte[] src = Encoding.UTF8.GetBytes(x);
         List<byte> dst = new(src.Length * 3 / 4);
         int[] quantum = new int[4];
@@ -997,7 +1124,7 @@ internal static partial class Jq
                 break;
             }
         }
-        return Encoding.UTF8.GetString(dst.ToArray());
+        return DecodeUtf8(dst.ToArray());
     }
 
     private static int Base64Value(byte b)
@@ -1423,6 +1550,15 @@ internal static partial class Jq
         return x == 0.0 ? GoMath.Copysign(x, l) : x;
     }
 
+    private static double FuncFdim(double l, double r)
+    {
+        if (l <= r)
+        {
+            return 0;
+        }
+        return l - r;
+    }
+
     private static int ToGoInt32(double x)
     {
         long n = FloatToInt(x);
@@ -1598,7 +1734,7 @@ internal static partial class Jq
                 return new Func1WrapError("delpaths", v, p, err);
             }
         }
-        return DeleteEmpty(u);
+        return DeleteEmpty(u, a);
     }
 
     // Returns the updated value or a JqException.
@@ -1814,7 +1950,7 @@ internal static partial class Jq
     }
 
     // Removes the Empty placeholders; they only live in containers the allocator created, so input values are untouched.
-    private static object? DeleteEmpty(object? v)
+    private static object? DeleteEmpty(object? v, Allocator a)
     {
         EnsureStack();
         if (ReferenceEquals(v, Empty))
@@ -1825,6 +1961,10 @@ internal static partial class Jq
         {
             case Dictionary<string, object?> m:
             {
+                if (!Allocator.Allocated(a, m))
+                {
+                    return m;
+                }
                 List<string>? removed = null;
                 foreach (KeyValuePair<string, object?> kv in m)
                 {
@@ -1834,7 +1974,7 @@ internal static partial class Jq
                     }
                     else
                     {
-                        DeleteEmpty(kv.Value);
+                        DeleteEmpty(kv.Value, a);
                     }
                 }
                 if (removed != null)
@@ -1848,6 +1988,10 @@ internal static partial class Jq
             }
             case List<object?> l:
             {
+                if (!Allocator.Allocated(a, l))
+                {
+                    return l;
+                }
                 bool hasEmpty = false;
                 foreach (object? w in l)
                 {
@@ -1857,7 +2001,7 @@ internal static partial class Jq
                     }
                     else
                     {
-                        DeleteEmpty(w);
+                        DeleteEmpty(w, a);
                     }
                 }
                 if (hasEmpty)
@@ -1902,6 +2046,10 @@ internal static partial class Jq
         int l = 0;
         foreach (object? vs in vss)
         {
+            if (vs == null)
+            {
+                continue;
+            }
             if (vs is not List<object?> a)
             {
                 return new Func0TypeError("transpose", v);
@@ -1914,8 +2062,8 @@ internal static partial class Jq
             List<object?> s = new(vss.Count);
             for (int k = 0; k < vss.Count; k++)
             {
-                List<object?> a = (List<object?>)vss[k]!;
-                s.Add(i < a.Count ? a[i] : null);
+                List<object?>? a = (List<object?>?)vss[k];
+                s.Add(a != null && i < a.Count ? a[i] : null);
             }
             xs.Add(s);
         }
@@ -1971,7 +2119,7 @@ internal static partial class Jq
         {
             return new TimeEpochError();
         }
-        GoTime t = GoTime.UnixIn((long)i, (long)(f * 1e9), loc);
+        GoTime t = GoTime.UnixIn((long)i, (long)Math.Round(f * 1e9, MidpointRounding.AwayFromZero), loc);
         if (i < 0 && t.Year > 1970)
         {
             return new TimeEpochError();
@@ -2054,10 +2202,6 @@ internal static partial class Jq
         {
             return new Func1WrapError("strptime", v, x, err);
         }
-        if (t.IsZero)
-        {
-            return new Func1TypeError("strptime", v, x);
-        }
         return TimeToArray(t.UTC());
     }
 
@@ -2078,7 +2222,7 @@ internal static partial class Jq
             if (i == 5)
             {
                 fields[i] = (long)Math.Floor(v);
-                nanosecond = (long)((v - Math.Floor(v)) * 1e9);
+                nanosecond = (long)Math.Round((v - Math.Floor(v)) * 1e9, MidpointRounding.AwayFromZero);
             }
             else
             {
@@ -2091,40 +2235,25 @@ internal static partial class Jq
     internal static object? FuncMatch(object? v, object? re, object? fs, object? testing, ConcurrentDictionary<(string, string), RegexMatcher> cache)
     {
         string name = testing is true ? "test" : "match";
-        string flags = "";
-        if (fs != null)
+        object? err = PrepareMatch(name, v, re, fs, cache, out string s, out RegexMatcher m, out int n);
+        if (err != null)
         {
-            if (fs is not string f)
-            {
-                return new Func2TypeError(name, v, re, fs);
-            }
-            flags = f;
+            return err;
         }
-        if (v is not string s || re is not string restr)
-        {
-            return new Func2TypeError(name, v, re, fs);
-        }
-        object r = CompileRegexp(restr, flags, cache);
-        if (r is JqException)
-        {
-            return r;
-        }
-        RegexMatcher m = (RegexMatcher)r;
         if (testing is true)
         {
             return m.Regex.IsMatch(s);
         }
-        List<object?> res = new();
-        Match match = m.Regex.Match(s);
-        bool global = flags.IndexOf('g') >= 0;
-        while (match.Success)
+        List<Match> xs = FindAllMatches(m, s, n);
+        List<object?> res = new(xs.Count);
+        // Counts the code points from the previous match, not from the beginning of the
+        // string, to get the offsets of all the matches in linear time in total.
+        int prev = 0;
+        long offset = 0;
+        foreach (Match match in xs)
         {
-            // .NET steps over a string by UTF-16 code units; RE2 never reports a match inside a surrogate pair.
-            if (match.Index > 0 && match.Index < s.Length && char.IsSurrogatePair(s[match.Index - 1], s[match.Index]))
-            {
-                match = match.NextMatch();
-                continue;
-            }
+            offset += CodePointCount(s, prev, match.Index);
+            prev = match.Index;
             List<object?> captures = new(m.Names.Count);
             for (int j = 1; j <= m.Names.Count; j++)
             {
@@ -2135,25 +2264,120 @@ internal static partial class Jq
                     captures.Add(new Dictionary<string, object?> { ["name"] = gname, ["offset"] = -1L, ["length"] = 0L, ["string"] = null });
                     continue;
                 }
-                captures.Add(MatchObject(s, g.Index, g.Length, gname, null));
+                captures.Add(MatchObject(s, offset, match.Index, g.Index, g.Length, gname, null));
             }
-            res.Add(MatchObject(s, match.Index, match.Length, null, captures));
-            if (!global)
-            {
-                break;
-            }
-            match = match.NextMatch();
+            res.Add(MatchObject(s, offset, match.Index, match.Index, match.Length, null, captures));
         }
         return res;
     }
 
-    private static Dictionary<string, object?> MatchObject(string s, int index, int length, object? name, List<object?>? captures)
+    // Splits the string by the matches of the regular expression. When capturing is
+    // true, it returns the named captures of the matches as well.
+    internal static object? FuncSplits(object? v, object? re, object? fs, object? capturing, ConcurrentDictionary<(string, string), RegexMatcher> cache)
     {
-        long offset = CodePointCount(s.Substring(0, index));
+        object? err = PrepareMatch("match", v, re, fs, cache, out string s, out RegexMatcher m, out int n);
+        if (err != null)
+        {
+            return err;
+        }
+        List<Match> xs = FindAllMatches(m, s, n);
+        List<object?> res = new(xs.Count + 1);
+        int prev = 0;
+        foreach (Match x in xs)
+        {
+            res.Add(s.Substring(prev, x.Index - prev));
+            prev = x.Index + x.Length;
+        }
+        res.Add(s.Substring(prev));
+        if (capturing is not true)
+        {
+            return res;
+        }
+        List<object?> captures = new(xs.Count);
+        foreach (Match x in xs)
+        {
+            Dictionary<string, object?> capture = new();
+            for (int j = 1; j <= m.Names.Count; j++)
+            {
+                if (m.Names[j - 1] is not string name)
+                {
+                    continue;
+                }
+                Group g = x.Groups[j];
+                if (!g.Success)
+                {
+                    if (!capture.ContainsKey(name))
+                    {
+                        capture[name] = null;
+                    }
+                }
+                else
+                {
+                    capture[name] = g.Value;
+                }
+            }
+            captures.Add(capture);
+        }
+        return new List<object?> { res, captures };
+    }
+
+    private static object? PrepareMatch(string name, object? v, object? re, object? fs, ConcurrentDictionary<(string, string), RegexMatcher> cache, out string s, out RegexMatcher m, out int n)
+    {
+        s = null!;
+        m = null!;
+        n = 0;
+        string flags = "";
+        if (fs != null)
+        {
+            if (fs is not string f)
+            {
+                return new Func2TypeError(name, v, re, fs);
+            }
+            flags = f;
+        }
+        if (v is not string str || re is not string restr)
+        {
+            return new Func2TypeError(name, v, re, fs);
+        }
+        object r = CompileRegexp(restr, flags, cache);
+        if (r is JqException)
+        {
+            return r;
+        }
+        s = str;
+        m = (RegexMatcher)r;
+        n = flags.IndexOf('g') >= 0 ? -1 : 1;
+        return null;
+    }
+
+    // Like FindAllStringSubmatchIndex: the first n matches, or all of them when n is negative.
+    private static List<Match> FindAllMatches(RegexMatcher m, string s, int n)
+    {
+        List<Match> xs = new();
+        for (Match match = m.Regex.Match(s); match.Success; match = match.NextMatch())
+        {
+            // .NET steps over a string by UTF-16 code units; RE2 never reports a match inside a surrogate pair.
+            if (match.Index > 0 && match.Index < s.Length && char.IsSurrogatePair(s[match.Index - 1], s[match.Index]))
+            {
+                continue;
+            }
+            xs.Add(match);
+            if (xs.Count == n)
+            {
+                break;
+            }
+        }
+        return xs;
+    }
+
+    // baseOffset is the code point offset of baseIndex, the start of the whole match.
+    private static Dictionary<string, object?> MatchObject(string s, long baseOffset, int baseIndex, int index, int length, object? name, List<object?>? captures)
+    {
+        long offset = index >= baseIndex ? baseOffset + CodePointCount(s, baseIndex, index) : baseOffset - CodePointCount(s, index, baseIndex);
         Dictionary<string, object?> m = new()
         {
             ["offset"] = offset,
-            ["length"] = (long)CodePointCount(s.Substring(index, length)),
+            ["length"] = (long)CodePointCount(s, index, index + length),
             ["string"] = s.Substring(index, length),
         };
         if (captures != null)
@@ -2237,6 +2461,12 @@ internal static partial class Jq
             }
             if (c == '[')
             {
+                string? astralClass = TranslateAstralClass(pattern, ref i);
+                if (astralClass != null)
+                {
+                    sb.Append(astralClass);
+                    continue;
+                }
                 inClass = true;
                 sb.Append(c);
                 if (i + 1 < pattern.Length && pattern[i + 1] == '^')
@@ -2253,6 +2483,12 @@ internal static partial class Jq
             {
                 // RE2's . matches a code point; .NET's matches a UTF-16 code unit, half of a surrogate pair.
                 sb.Append(@"(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|.)");
+                continue;
+            }
+            if (char.IsHighSurrogate(c) && i + 1 < pattern.Length && char.IsLowSurrogate(pattern[i + 1]))
+            {
+                // Grouped so that a following quantifier repeats the whole code point, not its low surrogate.
+                sb.Append("(?:").Append(c).Append(pattern[++i]).Append(')');
                 continue;
             }
             if (c != '(')
@@ -2288,6 +2524,80 @@ internal static partial class Jq
         return sb.ToString();
     }
 
+    // A .NET class matches one UTF-16 unit, so a positive class with astral members becomes an alternation.
+    private static string? TranslateAstralClass(string pattern, ref int i)
+    {
+        int j = i + 1;
+        if (j < pattern.Length && pattern[j] == '^')
+        {
+            return null;
+        }
+        StringBuilder bmp = new();
+        List<string> alts = new();
+        for (bool first = true; j < pattern.Length && (first || pattern[j] != ']'); first = false)
+        {
+            if (pattern[j] == '\\' && j + 1 < pattern.Length)
+            {
+                bmp.Append(pattern, j, 2);
+                j += 2;
+                continue;
+            }
+            int lo = CodePointAt(pattern, j, out int len);
+            int hi = lo;
+            int next = j + len;
+            if (next + 1 < pattern.Length && pattern[next] == '-' && pattern[next + 1] != ']' && pattern[next + 1] != '\\')
+            {
+                hi = CodePointAt(pattern, next + 1, out int len2);
+                next += 1 + len2;
+            }
+            if (hi < 0x10000 || hi < lo)
+            {
+                bmp.Append(pattern, j, next - j);
+            }
+            else
+            {
+                if (lo < 0x10000)
+                {
+                    bmp.Append(pattern, j, len).Append("-\uFFFF");
+                    lo = 0x10000;
+                }
+                // Split the range by high surrogate: a partial first block, full middle blocks, a partial last block.
+                string a = char.ConvertFromUtf32(lo), b = char.ConvertFromUtf32(hi);
+                if (a[0] == b[0])
+                {
+                    alts.Add(a[0] + "[" + a[1] + "-" + b[1] + "]");
+                }
+                else
+                {
+                    alts.Add(a[0] + "[" + a[1] + "-\uDFFF]");
+                    if (b[0] - a[0] > 1)
+                    {
+                        alts.Add("[" + (char)(a[0] + 1) + "-" + (char)(b[0] - 1) + "][\uDC00-\uDFFF]");
+                    }
+                    alts.Add(b[0] + "[\uDC00-" + b[1] + "]");
+                }
+            }
+            j = next;
+        }
+        if (j >= pattern.Length || alts.Count == 0)
+        {
+            return null;
+        }
+        i = j;
+        if (bmp.Length > 0)
+        {
+            // Last, since a BMP range may span the surrogates and must not take half of a pair.
+            alts.Add((bmp[0] == '^' ? @"[\" : "[") + bmp + "]");
+        }
+        return "(?:" + string.Join("|", alts) + ")";
+    }
+
+    private static int CodePointAt(string s, int i, out int len)
+    {
+        len = char.IsSurrogatePair(s, i) ? 2 : 1;
+        return len == 2 ? char.ConvertToUtf32(s[i], s[i + 1]) : s[i];
+    }
+
     private static object? FuncCaptures(object? v)
     {
         if (v is not List<object?> captures)
@@ -2299,7 +2609,11 @@ internal static partial class Jq
         {
             if (capture is Dictionary<string, object?> c && c.TryGetValue("name", out object? name) && name is string n)
             {
-                w[n] = c.TryGetValue("string", out object? s) ? s : null;
+                object? str = c.TryGetValue("string", out object? s) ? s : null;
+                if (str != null || !w.TryGetValue(n, out object? prev) || prev == null)
+                {
+                    w[n] = str;
+                }
             }
         }
         return w;

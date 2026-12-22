@@ -286,11 +286,6 @@ internal sealed class Term
                 break;
             case TermType.Format:
                 s.Append(Format);
-                if (Str != null)
-                {
-                    s.Append(' ');
-                    Str.WriteTo(s);
-                }
                 break;
             case TermType.String:
                 Str!.WriteTo(s);
@@ -650,11 +645,17 @@ internal sealed class FuncCall
 
 internal sealed class StringTerm
 {
+    public string Format = "";
     public string Str = "";
     public List<JqQuery>? Queries;
 
     public void WriteTo(StringBuilder s)
     {
+        if (Format != "")
+        {
+            s.Append(Format);
+            s.Append(' ');
+        }
         if (Queries == null)
         {
             Encoder.EncodeString(s, Str);
@@ -1037,6 +1038,13 @@ internal sealed class ConstTerm
 internal sealed class ConstObject
 {
     public List<ConstObjectKeyVal>? KeyVals;
+
+    public override string ToString()
+    {
+        StringBuilder s = new();
+        WriteTo(s);
+        return s.ToString();
+    }
 
     public void WriteTo(StringBuilder s)
     {

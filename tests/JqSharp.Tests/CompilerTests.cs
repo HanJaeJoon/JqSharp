@@ -132,4 +132,24 @@ public class CompilerTests
 
         Assert.Equal(Enumerable.Range(0, n).Select(static i => (object)(long)i).OrderBy(static x => x), seen.Keys.OrderBy(static x => x));
     }
+
+    [Fact]
+    public void Should_NotRace_When_DelpathsRunsConcurrentlyOnSameValue()
+    {
+        JqCode code = JqQuery.Parse("del(.a), del(.b[0]), (.c |= empty)").Compile();
+        Dictionary<string, object?> x = new();
+        for (int i = 0; i < 100; i++)
+        {
+            x[i.ToString()] = new List<object?> { (long)i };
+        }
+        Dictionary<string, object?> v = new() { ["a"] = 1L, ["b"] = new List<object?> { 1L, x }, ["c"] = 1L, ["d"] = x };
+
+        Parallel.For(0, 10, _ =>
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                Assert.Equal(3, code.Run(v).Count());
+            }
+        });
+    }
 }
