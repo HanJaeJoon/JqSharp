@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `JqFilter`: a filter from JSON text to JSON text in one call (`JqFilter.Run(filter, json)`), or compiled once and
+  reused from many threads (`new JqFilter(filter, options)` with `Run` and `Enumerate`). The input can be any number
+  of concatenated JSON values, such as NDJSON, and every run has its own `input`/`inputs`.
+- `JqFilterOptions` with the input and output options of the gojq command: `RawOutput` (`-r`), `JoinOutput` (`-j`),
+  `CompactOutput` (`-c`), `Indent` (`--indent`), `Tab` (`--tab`), `Slurp` (`-s`), `NullInput` (`-n`), `RawInput`
+  (`-R`), `Args` (`--arg`) and `JsonArgs` (`--argjson`) with `$ARGS.named`, plus `AsciiOutput` (jq's `-a`).
+- `JqJsonException` with the `Offset` of the error, thrown for invalid JSON by `JqValue.FromJson` and `JqFilter`
+  (it was a plain `JqException` with the same message).
+- System.Text.Json interop on .NET 8 and later (no new dependency; not in the netstandard assets):
+  `JqValue.FromJsonElement`, `FromJsonNode`, `ToJsonElement`, `ToJsonNode`, `JqFilter.Enumerate` for `JsonElement`
+  and `JsonNode`, and `JqCode.Run`, `JqQuery.Run` and `JqValue.ToJson` accept `JsonElement`, `JsonDocument` and
+  `JsonNode` values. Numbers keep their literal text, so large integers survive the conversion.
+- The net8.0 and net10.0 assets are marked trimmable and Native AOT compatible.
+- README: a guide for moving from Devlooped.JQ and a comparison of the .NET jq libraries.
+- Package icon.
+
+### Changed
+
+- On .NET 8 and later a `JsonElement`, `JsonDocument` or `JsonNode` passed to `Run` or `ToJson` is converted instead
+  of throwing an `ArgumentException`.
+- Messages for invalid JSON (`JqValue.FromJson`, `fromjson`) show a character outside ASCII as it is
+  (`invalid character '한'`), like gojq built with a current Go, instead of the first byte of its UTF-8 encoding.
+
 ## [0.1.1] - 2026-12-22
 
 ### Fixed

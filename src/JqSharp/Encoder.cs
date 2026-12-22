@@ -6,23 +6,32 @@ namespace JqSharp;
 
 // The jq flavored JSON encoder: NaN is null, infinities are clamped to the largest finite doubles, \b and \f are
 // used in strings, and '<', '>', '&', U+2028 and U+2029 are not escaped. Object keys are sorted.
+// With indent >= 0 it is the indenting encoder of the gojq command (cli/encoder.go), without colors.
 internal sealed class Encoder
 {
     private const string Hex = "0123456789abcdef";
 
     private readonly StringBuilder _w;
     private readonly int _limit;
+    private readonly int _indent;
+    private readonly bool _tab;
+    private readonly bool _ascii;
     private int _bytes;
+    private int _depth;
 
-    private Encoder(StringBuilder w, int limit)
+    private Encoder(StringBuilder w, int limit, int indent = -1, bool tab = false, bool ascii = false)
     {
         _w = w;
         _limit = limit;
+        _indent = indent;
+        _tab = tab;
+        _ascii = ascii;
     }
 
-    public static string Marshal(object? v)
+    // Encodes v; indent is the number of spaces (or tabs) per level, or -1 for the compact form.
+    public static string Marshal(object? v, int indent = -1, bool tab = false, bool ascii = false)
     {
-        Encoder e = new(new StringBuilder(), -1);
+        Encoder e = new(new StringBuilder(), -1, indent, tab, ascii);
         e.Encode(v);
         return e._w.ToString();
     }
@@ -293,6 +302,13 @@ internal sealed class Encoder
             {
                 if (char.IsHighSurrogate(b) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
                 {
+                    if (_ascii)
+                    {
+                        Flush(s, start, i);
+                        WriteEscaped(b);
+                        WriteEscaped(s[i + 1]);
+                        start = i + 2;
+                    }
                     i += 2;
                     continue;
                 }
@@ -303,10 +319,22 @@ internal sealed class Encoder
                 start = i;
                 continue;
             }
+            if (_ascii)
+            {
+                Flush(s, start, i);
+                WriteEscaped(b);
+                start = i + 1;
+            }
             i++;
         }
         Flush(s, start, s.Length);
         Write('"');
+    }
+
+    private void WriteEscaped(char c)
+    {
+        Write("\\u");
+        Write(((int)c).ToString("x4", CultureInfo.InvariantCulture));
     }
 
     private void Flush(string s, int start, int end)
@@ -329,13 +357,20 @@ internal sealed class Encoder
     private void EncodeArray(List<object?> vs)
     {
         Write('[');
+        _depth += _indent;
         for (int i = 0; i < vs.Count; i++)
         {
             if (i > 0)
             {
                 Write(',');
             }
+            WriteIndent();
             Encode(vs[i]);
+        }
+        _depth -= _indent;
+        if (vs.Count > 0)
+        {
+            WriteIndent();
         }
         Write(']');
     }
@@ -343,6 +378,7 @@ internal sealed class Encoder
     private void EncodeObject(Dictionary<string, object?> vs)
     {
         Write('{');
+        _depth += _indent;
         List<string> keys = Jq.Keys(vs);
         for (int i = 0; i < keys.Count; i++)
         {
@@ -350,11 +386,29 @@ internal sealed class Encoder
             {
                 Write(',');
             }
+            WriteIndent();
             EncodeStr(keys[i]);
             Write(':');
+            if (_indent >= 0)
+            {
+                Write(' ');
+            }
             Encode(vs[keys[i]]);
         }
+        _depth -= _indent;
+        if (keys.Count > 0)
+        {
+            WriteIndent();
+        }
         Write('}');
+    }
+
+    private void WriteIndent()
+    {
+        if (_indent >= 0)
+        {
+            _w.Append('\n').Append(_tab ? '\t' : ' ', _depth);
+        }
     }
 
     private sealed class LimitReachedException : Exception

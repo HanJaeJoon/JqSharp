@@ -150,7 +150,7 @@ public class CliCaseTests
             {
                 foreach (object? v in code.Run(input, values.ToArray()))
                 {
-                    stdout.Append(raw && v is string s ? s : PrettyEncoder.Encode(v, indent, tc["tab"] is true));
+                    stdout.Append(raw && v is string s ? s : Encoder.Marshal(v, indent, tc["tab"] is true));
                     if (tc["join"] is not true)
                     {
                         stdout.Append('\n');

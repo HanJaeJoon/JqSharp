@@ -97,9 +97,12 @@ internal sealed class Env : IIter
     private int _label;
     private readonly CancellationToken _token;
     private readonly bool _cancellable;
+    private readonly IEnumerator<object?>? _inputs;
 
-    public Env(Code[] codes, object? v, object?[] vars, CancellationToken token)
+    // inputs are the values input/0 reads in this run, or null to read the ones given to the compiler.
+    public Env(Code[] codes, object? v, object?[] vars, CancellationToken token, IEnumerator<object?>? inputs)
     {
+        _inputs = inputs;
         _codes = codes;
         _token = token;
         _cancellable = token.CanBeCanceled;
@@ -341,7 +344,7 @@ internal sealed class Env : IIter
                         {
                             args[i] = _stack.Pop();
                         }
-                        object? w = f.Callback(x, args);
+                        object? w = _inputs != null && f.Name == "input" ? Compiler.ReadInput(_inputs) : f.Callback(x, args);
                         if (w is JqException e)
                         {
                             err = e;

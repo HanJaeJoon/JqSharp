@@ -24,6 +24,22 @@ public class JqException : Exception
 }
 
 /// <summary>
+/// Invalid JSON text given to <see cref="JqValue.FromJson"/> or as the input of a <see cref="JqFilter"/>.
+/// </summary>
+public sealed class JqJsonException : JqException
+{
+    internal JqJsonException(int offset, string reason) : base("invalid JSON at offset " + offset + ": " + reason)
+    {
+        Offset = offset;
+    }
+
+    /// <summary>
+    /// The offset in the text, in UTF-16 code units (an index into the string), where decoding stopped.
+    /// </summary>
+    public int Offset { get; }
+}
+
+/// <summary>
 /// A syntax error in a query.
 /// </summary>
 public sealed class JqParseException : JqException

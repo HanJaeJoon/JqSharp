@@ -1,4 +1,8 @@
 using System.Numerics;
+#if NET8_0_OR_GREATER
+using System.Text.Json;
+using System.Text.Json.Nodes;
+#endif
 
 namespace JqSharp;
 
@@ -10,14 +14,14 @@ namespace JqSharp;
 /// <see cref="BigInteger"/>, <see cref="JsonNumber"/>), <see cref="string"/>, <c>List&lt;object?&gt;</c> for arrays and
 /// <c>Dictionary&lt;string, object?&gt;</c> for objects.
 /// </remarks>
-public static class JqValue
+public static partial class JqValue
 {
     /// <summary>
     /// Decodes one JSON value. Numbers become <see cref="JsonNumber"/> values that keep their literal text.
     /// </summary>
     /// <param name="json">The JSON text.</param>
     /// <returns>The decoded value.</returns>
-    /// <exception cref="JqException">
+    /// <exception cref="JqJsonException">
     /// The text is not exactly one valid JSON value, or it is nested too deeply. The message gives the reason and
     /// the offset (in UTF-16 code units) where decoding stopped, like
     /// <c>invalid JSON at offset 2: invalid character '2' after top-level value</c>.
@@ -31,25 +35,36 @@ public static class JqValue
         int pos = 0;
         try
         {
-            if (!Decoder.TryDecode(json, ref pos, out object? v))
-            {
-                throw new SimpleError("unexpected EOF");
-            }
-            while (pos < json.Length && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n'))
-            {
-                pos++;
-            }
-            if (pos < json.Length)
-            {
-                throw Decoder.InvalidChar(json, pos, "after top-level value");
-            }
-            return v;
+            return DecodeSingle(json, ref pos);
         }
         catch (JqException err)
         {
-            // The decoder advances pos by reference, so it is where decoding stopped.
-            throw new SimpleError("invalid JSON at offset " + pos + ": " + err.Message);
+            throw InvalidJson(pos, err);
         }
+    }
+
+    // Decodes a text that must be exactly one JSON value.
+    internal static object? DecodeSingle(string json, ref int pos)
+    {
+        if (!Decoder.TryDecode(json, ref pos, out object? v))
+        {
+            throw new SimpleError("unexpected EOF");
+        }
+        while (pos < json.Length && (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\r' || json[pos] == '\n'))
+        {
+            pos++;
+        }
+        if (pos < json.Length)
+        {
+            throw Decoder.InvalidChar(json, pos, "after top-level value");
+        }
+        return v;
+    }
+
+    // The decoder advances pos by reference, so it is where decoding stopped.
+    internal static JqException InvalidJson(int pos, JqException err)
+    {
+        return new JqJsonException(pos, err.Message);
     }
 
     /// <summary>
@@ -122,6 +137,14 @@ public static class JqValue
                 }
                 return copy ?? m;
             }
+#if NET8_0_OR_GREATER
+            case JsonElement element:
+                return FromJsonElement(element);
+            case JsonDocument document:
+                return FromJsonElement(document.RootElement);
+            case JsonNode node:
+                return FromJsonNode(node);
+#endif
             default:
                 throw new ArgumentException("invalid type: " + v.GetType() + "; arrays must be List<object?> and objects Dictionary<string, object?>");
         }

@@ -1362,18 +1362,23 @@ internal sealed class Compiler
     {
         lock (_inputLock)
         {
-            try
+            return ReadInput(_inputIter!);
+        }
+    }
+
+    internal static object? ReadInput(IEnumerator<object?> inputs)
+    {
+        try
+        {
+            if (!inputs.MoveNext())
             {
-                if (!_inputIter!.MoveNext())
-                {
-                    return new SimpleError("break");
-                }
-                return JqValue.Normalize(_inputIter.Current);
+                return new SimpleError("break");
             }
-            catch (JqException err)
-            {
-                return err;
-            }
+            return JqValue.Normalize(inputs.Current);
+        }
+        catch (JqException err)
+        {
+            return err;
         }
     }
 

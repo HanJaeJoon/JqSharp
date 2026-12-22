@@ -108,6 +108,7 @@ public sealed class JqCode
     /// The input value: <see langword="null"/>, <see cref="bool"/>, a number (<see cref="long"/>, <see cref="double"/>,
     /// <see cref="System.Numerics.BigInteger"/>, <see cref="JsonNumber"/>, or another primitive numeric type, which is converted),
     /// <see cref="string"/>, <c>List&lt;object?&gt;</c> for arrays, or <c>Dictionary&lt;string, object?&gt;</c> for objects.
+    /// On .NET 8 and later also a System.Text.Json <c>JsonElement</c>, <c>JsonDocument</c> or <c>JsonNode</c>, which is converted.
     /// </param>
     /// <param name="values">The values of the variables declared in <see cref="JqCompilerOptions.Variables"/>, in the same order.</param>
     /// <returns>
@@ -158,7 +159,13 @@ public sealed class JqCode
         {
             vars[i] = JqValue.Normalize(values[i]);
         }
-        return Iterate(_codes, JqValue.Normalize(input), vars, cancellationToken);
+        return Iterate(_codes, JqValue.Normalize(input), vars, cancellationToken, null);
+    }
+
+    // Runs with values that are already normalized (one for each variable) and the inputs of this run for input/0.
+    internal IEnumerable<object?> RunWithInputs(object? input, object?[] vars, IEnumerator<object?> inputs, CancellationToken cancellationToken)
+    {
+        return Iterate(_codes, input, vars, cancellationToken, inputs);
     }
 
     private static IEnumerable<object?> Fail(JqException err)
@@ -170,9 +177,9 @@ public sealed class JqCode
     }
 
     // Creates the Env on each enumeration, so that enumerating the results again reruns the query.
-    private static IEnumerable<object?> Iterate(Code[] codes, object? input, object?[] vars, CancellationToken cancellationToken)
+    private static IEnumerable<object?> Iterate(Code[] codes, object? input, object?[] vars, CancellationToken cancellationToken, IEnumerator<object?>? inputs)
     {
-        Env env = new(codes, input, vars, cancellationToken);
+        Env env = new(codes, input, vars, cancellationToken, inputs);
         while (env.Next(out object? v))
         {
             if (v is JqException err)

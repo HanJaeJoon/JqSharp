@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace JqSharp;
@@ -408,7 +409,7 @@ internal static class Decoder
         return new SimpleError("invalid character " + QuoteChar(s, pos) + " " + context);
     }
 
-    // Go reports the first byte of the UTF-8 encoding, quoted like strconv.Quote of that byte as a rune.
+    // Quoted like Go's strconv.QuoteRune: a printable character as it is, others escaped.
     private static string QuoteChar(string s, int pos)
     {
         char c = s[pos];
@@ -420,7 +421,22 @@ internal static class Decoder
         {
             return "'\"'";
         }
-        int b = c < 0x80 ? c : Encoding.UTF8.GetBytes(s.Substring(pos, char.IsHighSurrogate(c) && pos + 1 < s.Length ? 2 : 1))[0];
+        if (c >= 0x80)
+        {
+            bool pair = char.IsHighSurrogate(c) && pos + 1 < s.Length && char.IsLowSurrogate(s[pos + 1]);
+            switch (CharUnicodeInfo.GetUnicodeCategory(s, pos))
+            {
+                case UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.Surrogate or UnicodeCategory.PrivateUse
+                    or UnicodeCategory.OtherNotAssigned or UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator
+                    or UnicodeCategory.ParagraphSeparator:
+                    return pair
+                        ? "'\\U" + char.ConvertToUtf32(c, s[pos + 1]).ToString("x8", CultureInfo.InvariantCulture) + "'"
+                        : "'\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture) + "'";
+                default:
+                    return "'" + s.Substring(pos, pair ? 2 : 1) + "'";
+            }
+        }
+        int b = c;
         string q = b switch
         {
             7 => "\\a",
@@ -432,7 +448,6 @@ internal static class Decoder
             13 => "\\r",
             '\\' => "\\\\",
             < 0x20 or 0x7f => "\\x" + b.ToString("x2"),
-            (>= 0x80 and <= 0xa0) or 0xad => "\\u00" + b.ToString("x2"),
             _ => ((char)b).ToString(),
         };
         return "'" + q + "'";
