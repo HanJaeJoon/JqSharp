@@ -7,6 +7,15 @@ internal static partial class Jq
     // Compares l and r in jq order: null < false < true < numbers < strings < arrays < objects.
     internal static int Compare(object? l, object? r)
     {
+        // The common pairs first: they need neither the stack check nor the dispatch below.
+        if (l is string ls && r is string rs)
+        {
+            return CompareStrings(ls, rs);
+        }
+        if (l is long ll && r is long rl)
+        {
+            return ll.CompareTo(rl);
+        }
         EnsureStack();
         if (l is JsonNumber ln)
         {

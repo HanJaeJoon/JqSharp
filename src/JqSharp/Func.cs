@@ -337,7 +337,22 @@ internal static partial class Jq
     internal static List<string> Keys(Dictionary<string, object?> v)
     {
         List<string> w = new(v.Keys);
-        w.Sort(StringComparer);
+        if (w.Count > 16)
+        {
+            w.Sort(StringComparer);
+            return w;
+        }
+        // Most objects are small: an insertion sort without the comparer is faster for them.
+        for (int i = 1; i < w.Count; i++)
+        {
+            string k = w[i];
+            int j = i - 1;
+            for (; j >= 0 && CompareStrings(w[j], k) > 0; j--)
+            {
+                w[j + 1] = w[j];
+            }
+            w[j + 1] = k;
+        }
         return w;
     }
 
@@ -1350,6 +1365,19 @@ internal static partial class Jq
 
         public bool Next(out object? v)
         {
+            // the usual range of integers, without the generic comparison and addition
+            if (_value is long i && end is long e && step is long s)
+            {
+                if (s > 0 ? i >= e : s == 0 || i <= e)
+                {
+                    v = null;
+                    return false;
+                }
+                v = _value;
+                long next = unchecked(i + s);
+                _value = (next >= i) == (s >= 0) ? next : FuncOpAdd(v, step);
+                return true;
+            }
             if (Math.Sign(Compare(step, 0L)) * Math.Sign(Compare(_value, end)) >= 0)
             {
                 v = null;

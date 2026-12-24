@@ -226,7 +226,8 @@ internal sealed class Env : IIter
                                     break;
                                 default:
                                     _stack.Pop();
-                                    _stack.Push(err.Message);
+                                    // .a? and .. catch only to go on: do not build a message nothing reads
+                                    _stack.Push(_codes[(int)code.V!].Op == Opcode.Backtrack ? null : err.Message);
                                     break;
                             }
                             pc = (int)code.V!;
@@ -462,11 +463,11 @@ internal sealed class Env : IIter
                             goto end;
                         }
                         backtrack = false;
-                        ArraySegment<PathValue> xs;
+                        IterCursor xs;
                         object? top = _stack.Pop();
                         switch (top)
                         {
-                            case ArraySegment<PathValue> rest:
+                            case IterCursor rest:
                                 xs = rest;
                                 break;
                             case List<object?> a:
@@ -481,12 +482,7 @@ internal sealed class Env : IIter
                                 {
                                     goto end;
                                 }
-                                PathValue[] pvs = new PathValue[a.Count];
-                                for (int i = 0; i < pvs.Length; i++)
-                                {
-                                    pvs[i] = new PathValue((long)i, a[i]);
-                                }
-                                xs = new ArraySegment<PathValue>(pvs);
+                                xs = new IterCursor(a, null, null, a.Count);
                                 break;
                             }
                             case Dictionary<string, object?> m:
@@ -501,13 +497,7 @@ internal sealed class Env : IIter
                                 {
                                     goto end;
                                 }
-                                List<string> keys = Jq.Keys(m);
-                                PathValue[] pvs = new PathValue[keys.Count];
-                                for (int i = 0; i < pvs.Length; i++)
-                                {
-                                    pvs[i] = new PathValue(keys[i], m[keys[i]]);
-                                }
-                                xs = new ArraySegment<PathValue>(pvs);
+                                xs = new IterCursor(null, m, Jq.Keys(m), m.Count);
                                 break;
                             }
                             case IIter it:
@@ -532,17 +522,31 @@ internal sealed class Env : IIter
                                 _stack.Push(EmptyIter.Instance);
                                 goto end;
                         }
-                        if (xs.Count > 1)
+                        int at = xs.Index;
+                        if (at + 1 < xs.Count)
                         {
-                            _stack.Push(new ArraySegment<PathValue>(xs.Array!, xs.Offset + 1, xs.Count - 1));
+                            // Only the fork pushed here sees the cursor again, and a fork is taken once, so the one
+                            // cursor can be advanced in place instead of copying the rest for every element.
+                            xs.Index = at + 1;
+                            _stack.Push(xs);
                             PushFork(pc);
                             _stack.Pop();
                         }
-                        PathValue first = xs.Array![xs.Offset];
-                        _stack.Push(first.Value);
+                        object? key = null;
+                        object? item;
+                        if (xs.Array != null)
+                        {
+                            item = at < xs.Array.Count ? xs.Array[at] : null;
+                        }
+                        else
+                        {
+                            key = xs.Keys![at];
+                            xs.Map!.TryGetValue(xs.Keys[at], out item);
+                        }
+                        _stack.Push(item);
                         if (!_paths.Empty() && _expdepth == 0)
                         {
-                            _paths.Push(first);
+                            _paths.Push(new PathValue(key ?? (long)at, item));
                         }
                         break;
                     }
@@ -683,6 +687,16 @@ internal sealed class Env : IIter
         }
         xs.Reverse();
         return xs;
+    }
+
+    // Where .[] is in an array or an object: the next element to output.
+    private sealed class IterCursor(List<object?>? array, Dictionary<string, object?>? map, List<string>? keys, int count)
+    {
+        public readonly List<object?>? Array = array;
+        public readonly Dictionary<string, object?>? Map = map;
+        public readonly List<string>? Keys = keys;
+        public readonly int Count = count;
+        public int Index;
     }
 
     private sealed class EmptyIter : IIter

@@ -13,6 +13,8 @@ namespace JqSharp;
 /// </remarks>
 public sealed class JsonNumber : IEquatable<JsonNumber>
 {
+    private object? _number;
+
     /// <summary>
     /// Creates a number from its literal text.
     /// </summary>
@@ -26,6 +28,14 @@ public sealed class JsonNumber : IEquatable<JsonNumber>
     /// The literal text.
     /// </summary>
     public string Value { get; }
+
+    /// <summary>
+    /// The number jq calculates with: a <see cref="long"/>, a <see cref="double"/> when the literal has a fraction or
+    /// an exponent, or a <see cref="BigInteger"/> when an integer does not fit a <see cref="long"/>.
+    /// </summary>
+    /// <returns>The <see cref="long"/>, <see cref="double"/> or <see cref="BigInteger"/>.</returns>
+    // Parsed once: sorting compares the same number many times. A race only parses twice.
+    public object ToNumber() => _number ??= Jq.ParseNumber(Value);
 
     /// <inheritdoc/>
     public bool Equals(JsonNumber? other) => other is not null && other.Value == Value;
@@ -124,7 +134,7 @@ internal static partial class Jq
 
     internal static object ParseNumber(JsonNumber v)
     {
-        return ParseNumber(v.Value);
+        return v.ToNumber();
     }
 
     internal static object ParseNumber(string s)
