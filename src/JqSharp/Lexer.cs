@@ -695,6 +695,23 @@ internal sealed class Lexer
         return ch == '\t' || ch == '\n' || ch == '\r' || ch == ' ';
     }
 
+    // A name a query can call: an identifier that is not a keyword.
+    internal static bool IsFuncName(string name)
+    {
+        if (name.Length == 0 || !IsIdent(name[0], false) || Keywords.ContainsKey(name))
+        {
+            return false;
+        }
+        foreach (char ch in name)
+        {
+            if (!IsIdent(ch, true))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static bool IsIdent(char ch, bool tail)
     {
         return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_' || (tail && IsNumber(ch));

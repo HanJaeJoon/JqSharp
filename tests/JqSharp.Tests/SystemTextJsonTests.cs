@@ -154,6 +154,22 @@ public class SystemTextJsonTests
     }
 
     [Fact]
+    public void Should_RunOnRootElement_When_InputIsDocument()
+    {
+        JqFilter filter = new(".a[]");
+        JsonDocument document = JsonDocument.Parse("{\"a\":[1.10,\"x\"]}");
+        IEnumerable<JsonElement> results = filter.Enumerate(document);
+        document.Dispose();
+
+        // the document was read before Enumerate returned
+        Assert.Equal(new[] { "1.10", "\"x\"" }, results.Select(static e => e.GetRawText()));
+        Assert.Throws<ArgumentNullException>(() => filter.Enumerate((JsonDocument)null!));
+        Assert.Throws<ObjectDisposedException>(() => filter.Enumerate(document));
+        // as in 0.2.0, a null named input is the JsonNode overload
+        Assert.Null(new JqFilter(".").Enumerate(input: null).Single());
+    }
+
+    [Fact]
     public void Should_LeaveInputAttached_When_NodeHasParent()
     {
         JsonNode parent = JsonNode.Parse("{\"a\":{\"b\":1}}")!;

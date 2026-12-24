@@ -98,11 +98,15 @@ internal sealed class Env : IIter
     private readonly CancellationToken _token;
     private readonly bool _cancellable;
     private readonly IEnumerator<object?>? _inputs;
+    private readonly long _maxSteps;
+    private long _steps;
 
     // inputs are the values input/0 reads in this run, or null to read the ones given to the compiler.
-    public Env(Code[] codes, object? v, object?[] vars, CancellationToken token, IEnumerator<object?>? inputs)
+    // maxSteps is the number of instructions the run can execute, or 0 for no limit.
+    public Env(Code[] codes, object? v, object?[] vars, CancellationToken token, IEnumerator<object?>? inputs, long maxSteps)
     {
         _inputs = inputs;
+        _maxSteps = maxSteps;
         _codes = codes;
         _token = token;
         _cancellable = token.CanBeCanceled;
@@ -130,6 +134,11 @@ internal sealed class Env : IIter
                 if (_cancellable)
                 {
                     _token.ThrowIfCancellationRequested();
+                }
+                if (_maxSteps != 0 && _steps++ == _maxSteps)
+                {
+                    // thrown and not returned as an error value, so that try cannot catch it
+                    throw new JqLimitException("exceeded the limit of " + _maxSteps + " steps");
                 }
                 Code code = _codes[pc];
                 switch (code.Op)
@@ -345,7 +354,9 @@ internal sealed class Env : IIter
                         {
                             args[i] = _stack.Pop();
                         }
-                        object? w = _inputs != null && f.Name == "input" ? Compiler.ReadInput(_inputs) : f.Callback(x, args);
+                        object? w = f.Callback == null ? f.TokenCallback!(x, args, _token)
+                            : _inputs != null && f.Name == "input" ? Compiler.ReadInput(_inputs)
+                            : f.Callback(x, args);
                         if (w is JqException e)
                         {
                             err = e;

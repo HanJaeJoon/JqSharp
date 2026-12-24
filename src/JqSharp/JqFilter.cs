@@ -81,6 +81,9 @@ public sealed class JqFilter
             EnvironLoader = options.EnvironLoader,
             ModuleLoader = options.ModuleLoader,
             InputIter = Array.Empty<object?>(), // allows input/0; each run brings its own inputs
+            MaxSteps = options.MaxSteps,
+            RegexMatchTimeout = options.RegexMatchTimeout,
+            CustomFuncs = options.CustomFuncs,
         });
     }
 
@@ -96,6 +99,7 @@ public sealed class JqFilter
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is <see langword="null"/>.</exception>
     /// <exception cref="JqJsonException">The input is not valid JSON.</exception>
     /// <exception cref="JqException">The filter fails. The outputs before the error are lost; use <see cref="Enumerate(string, CancellationToken)"/> to get them.</exception>
+    /// <exception cref="JqLimitException">The filter exceeds <see cref="JqFilterOptions.MaxSteps"/> or <see cref="JqFilterOptions.RegexMatchTimeout"/>.</exception>
     /// <exception cref="OperationCanceledException">The token is canceled.</exception>
     public string Run(string json, CancellationToken cancellationToken = default)
     {
@@ -113,6 +117,7 @@ public sealed class JqFilter
     /// <exception cref="ArgumentNullException"><paramref name="filter"/> or <paramref name="json"/> is <see langword="null"/>.</exception>
     /// <exception cref="JqParseException">The filter has a syntax error.</exception>
     /// <exception cref="JqException">The filter does not compile or fails, or the input is not valid JSON.</exception>
+    /// <exception cref="JqLimitException">The filter exceeds <see cref="JqFilterOptions.MaxSteps"/> or <see cref="JqFilterOptions.RegexMatchTimeout"/>.</exception>
     /// <exception cref="OperationCanceledException">The token is canceled.</exception>
     public static string Run(string filter, string json, JqFilterOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -127,6 +132,9 @@ public sealed class JqFilter
     /// <returns>
     /// The outputs, produced lazily. The input is parsed one value at a time, so an error in it is thrown after the
     /// outputs for the values before it. Each enumeration runs the filter again from the start.
+    /// Enumeration throws a <see cref="JqException"/> when the filter fails, a <see cref="JqLimitException"/> when it
+    /// exceeds <see cref="JqFilterOptions.MaxSteps"/> or <see cref="JqFilterOptions.RegexMatchTimeout"/>, and an
+    /// <see cref="OperationCanceledException"/> when the token is canceled.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is <see langword="null"/>.</exception>
     public IEnumerable<string> Enumerate(string json, CancellationToken cancellationToken = default)
@@ -146,7 +154,7 @@ public sealed class JqFilter
     /// <param name="cancellationToken">Stops the run, as in <see cref="JqCode.Run(object?, CancellationToken, object?[])"/>.</param>
     /// <returns>
     /// The outputs, produced lazily and converted like <see cref="JqValue.ToJsonElement"/>. They do not depend on the
-    /// document of the input.
+    /// document of the input. Enumeration throws as in <see cref="Enumerate(string, CancellationToken)"/>.
     /// </returns>
     /// <remarks>
     /// With <see cref="JqFilterOptions.Slurp"/> the filter gets an array of the one value, and with
@@ -158,6 +166,22 @@ public sealed class JqFilter
     public IEnumerable<JsonElement> Enumerate(JsonElement input, CancellationToken cancellationToken = default)
     {
         return Execute(SingleInput(JqValue.FromJsonElement(input)), cancellationToken).Select(JqValue.ToJsonElement);
+    }
+
+    /// <summary>
+    /// Runs the filter with the root element of a <see cref="JsonDocument"/> as the only input, like
+    /// <see cref="Enumerate(JsonElement, CancellationToken)"/>.
+    /// </summary>
+    /// <param name="document">The document, read before this method returns; the outputs stay valid after it is disposed.</param>
+    /// <param name="cancellationToken">Stops the run, as in <see cref="JqCode.Run(object?, CancellationToken, object?[])"/>.</param>
+    /// <returns>The outputs, as from <see cref="Enumerate(JsonElement, CancellationToken)"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The document is disposed.</exception>
+    /// <exception cref="JqException">The input is nested too deeply ("exceeded max depth").</exception>
+    // Not named input: Enumerate(input: null) would be ambiguous with the JsonNode overload.
+    public IEnumerable<JsonElement> Enumerate(JsonDocument document, CancellationToken cancellationToken = default)
+    {
+        return Enumerate((document ?? throw new ArgumentNullException(nameof(document))).RootElement, cancellationToken);
     }
 
     /// <summary>

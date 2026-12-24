@@ -14,7 +14,22 @@ public class JqException : Exception
     {
     }
 
-    internal JqException(string message)
+    /// <summary>
+    /// Creates an error with a message, for a function added with <see cref="JqCompilerOptions.AddFunction"/> to throw.
+    /// <c>try ... catch</c> catches the message as a string.
+    /// </summary>
+    /// <param name="message">The error message.</param>
+    public JqException(string message)
+    {
+        _message = message;
+    }
+
+    /// <summary>
+    /// Creates an error with a message and the exception that caused it, as <see cref="JqException(string)"/> does.
+    /// </summary>
+    /// <param name="message">The error message.</param>
+    /// <param name="innerException">The cause, which the query cannot see.</param>
+    public JqException(string message, Exception? innerException) : base(message, innerException)
     {
         _message = message;
     }
@@ -67,6 +82,17 @@ public sealed class JqParseException : JqException
 /// </summary>
 public class JqValueException : JqException
 {
+    /// <summary>
+    /// Creates an error with a value, like <c>error(value)</c>, for a function added with
+    /// <see cref="JqCompilerOptions.AddFunction"/> to throw.
+    /// </summary>
+    /// <param name="value">The error value; see <see cref="JqCode.Run(object?, object?[])"/> for the types.</param>
+    /// <exception cref="ArgumentException">The value contains an unsupported type.</exception>
+    public JqValueException(object? value)
+        : this(JqValue.Normalize(value), 5)
+    {
+    }
+
     internal JqValueException(object? value, int exitCode)
     {
         Value = value;
@@ -121,6 +147,21 @@ public sealed class JqHaltException : JqValueException
 
     /// <inheritdoc/>
     public override string Message => "halt " + base.Message;
+}
+
+/// <summary>
+/// A run stopped by a limit of the options: <see cref="JqCompilerOptions.MaxSteps"/> or
+/// <see cref="JqCompilerOptions.RegexMatchTimeout"/>.
+/// </summary>
+/// <remarks>
+/// It is not catchable by <c>try</c>, so a query cannot go on after it.
+/// </remarks>
+public sealed class JqLimitException : JqException
+{
+    internal JqLimitException(string message)
+        : base(message)
+    {
+    }
 }
 
 internal sealed class ExpectedObjectError(object? v) : JqException

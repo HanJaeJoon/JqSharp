@@ -33,6 +33,9 @@ internal sealed class Compiler
     private readonly IReadOnlyList<string> _variables;
     private readonly IEnumerator<object?>? _inputIter;
     private readonly object _inputLock = new();
+    private readonly Dictionary<string, Function>? _customFuncs;
+    private readonly TimeSpan? _regexTimeout;
+    private readonly long _maxSteps;
     private readonly ConcurrentDictionary<(string, string), Jq.RegexMatcher> _regexpCache = new();
     private List<Code?> _codes = new();
     private ScopeInfo _builtinScope = null!;
@@ -46,6 +49,9 @@ internal sealed class Compiler
         _environLoader = options?.EnvironLoader;
         _variables = options?.Variables?.ToArray() ?? Array.Empty<string>();
         _inputIter = options?.InputIter?.GetEnumerator();
+        _customFuncs = options?.CustomFuncs;
+        _regexTimeout = options?.RegexMatchTimeout;
+        _maxSteps = options?.MaxSteps ?? 0;
     }
 
     public static JqCode Compile(JqQuery q, JqCompilerOptions? options)
@@ -74,7 +80,7 @@ internal sealed class Compiler
         setscope();
         c.OptimizeTailRec();
         c.OptimizeCodeOps();
-        return new JqCode(c._variables, c._codes.Select(static x => x!).ToArray());
+        return new JqCode(c._variables, c._codes.Select(static x => x!).ToArray(), c._maxSteps);
     }
 
     private void CompileRoot(JqQuery q)
@@ -1169,15 +1175,25 @@ internal sealed class Compiler
                     return;
                 }
                 case "_match":
-                    CompileCallInternal(new CallFunc(FuncMatch, argc, e.Name), args, true, -1);
+                    CompileCallInternal(new CallFunc(null, argc, e.Name) { TokenCallback = FuncMatch }, args, true, -1);
                     return;
                 case "_splits":
-                    CompileCallInternal(new CallFunc(FuncSplits, argc, e.Name), args, true, -1);
+                    CompileCallInternal(new CallFunc(null, argc, e.Name) { TokenCallback = FuncSplits }, args, true, -1);
                     return;
                 default:
                     CompileCall(e.Name, args);
                     return;
             }
+        }
+        if (_customFuncs != null && _customFuncs.TryGetValue(e.Name, out Function? custom) && custom.Accept(argc))
+        {
+            // Without the name: the interpreter handles input, getpath, _index and _slice by name.
+            CompileCallInternal(new CallFunc(custom.Callback, argc, ""), args, true, -1);
+            if (custom.Iter)
+            {
+                Append(new Code(Opcode.Iter));
+            }
+            return;
         }
         throw new FuncNotFoundError(e);
     }
@@ -1345,6 +1361,19 @@ internal sealed class Compiler
                 }
             }
         }
+        foreach (KeyValuePair<string, Function> kv in _customFuncs ?? Enumerable.Empty<KeyValuePair<string, Function>>())
+        {
+            if (kv.Key.Length > 0 && kv.Key[0] != '_')
+            {
+                for (int i = 0, cnt = kv.Value.ArgCount; cnt > 0; i++, cnt >>= 1)
+                {
+                    if ((cnt & 1) > 0)
+                    {
+                        xs.Add((kv.Key, i));
+                    }
+                }
+            }
+        }
         xs.Sort(static (x, y) =>
         {
             int c = Jq.CompareStrings(x.Name, y.Name);
@@ -1453,14 +1482,14 @@ internal sealed class Compiler
         return deps;
     }
 
-    private object? FuncMatch(object? v, object?[] args)
+    private object? FuncMatch(object? v, object?[] args, CancellationToken token)
     {
-        return Jq.FuncMatch(v, args[0], args[1], args[2], _regexpCache);
+        return Jq.FuncMatch(v, args[0], args[1], args[2], _regexpCache, _regexTimeout, token);
     }
 
-    private object? FuncSplits(object? v, object?[] args)
+    private object? FuncSplits(object? v, object?[] args, CancellationToken token)
     {
-        return Jq.FuncSplits(v, args[0], args[1], args[2], _regexpCache);
+        return Jq.FuncSplits(v, args[0], args[1], args[2], _regexpCache, _regexTimeout, token);
     }
 
     private void CompileObject(ObjectTerm e)

@@ -11,7 +11,8 @@ interpreter and builtins follow gojq file by file, and the error messages are th
 The port follows gojq `main` at [`7e9ea74`](https://github.com/itchyny/gojq/commit/7e9ea74) (2026-12-22,
 11 commits after v0.12.21), so it includes fixes made since that release.
 It has no dependencies except System.Memory on netstandard2.0. The System.Text.Json support on .NET 8 and later uses
-the framework's own assembly, and the .NET 8+ assets are trimmable and Native AOT compatible.
+the framework's own assembly, and the .NET 8+ assets are trimmable and Native AOT compatible (CI publishes an app
+both ways and runs it).
 
 Targets `netstandard2.0`, `netstandard2.1`, `net8.0`, and `net10.0`.
 
@@ -87,6 +88,10 @@ run, use `JqCompilerOptions.Variables` (see [below](#values-and-compiled-queries
 | `Args` | `--arg name value` | String variables (`$name`, `$ARGS.named`). |
 | `JsonArgs` | `--argjson name json` | Variables given as JSON text. |
 | `ModuleLoader`, `EnvironLoader` | | As in `JqCompilerOptions` below. The environment is not visible by default. |
+| `MaxSteps`, `RegexMatchTimeout` | | Limits for filters that may not finish; see [below](#limits-for-untrusted-filters). |
+
+`AddFunction` and `AddIterFunction` add functions written in C# that the filter can call; see
+[Custom functions](#custom-functions).
 
 Object keys are always sorted, as in gojq, so there is no `--sort-keys` option. `Run` does not end the string with a
 newline. The first error throws where the command would print it and go on with the next input: a `JqJsonException`
@@ -99,7 +104,8 @@ since `inputs` passes the error through `error` (as in gojq); invalid `JsonArgs`
 
 ### System.Text.Json (.NET 8 and later)
 
-`JqFilter.Enumerate` also takes a `JsonElement` or a `JsonNode` and returns the outputs as the same type:
+`JqFilter.Enumerate` also takes a `JsonElement`, a `JsonDocument` or a `JsonNode`, and returns the outputs as
+`JsonElement`s (as `JsonNode`s for a `JsonNode`):
 
 ``` c#
 using System.Text.Json;
@@ -153,7 +159,7 @@ decoded JSON number), `string`, `List<object?>` for arrays and `Dictionary<strin
 primitive numbers passed as input (`int`, `float`, ...) are converted; any other type (`int[]`, `DateTime`, ...)
 throws an `ArgumentException`. Outputs can share arrays and objects with the input and with constants of the query,
 so copy a value before changing it. Enumerating the results of `Run` again runs the query again.
-A number that comes from JSON text and reaches the output unchanged is a `JsonNumber` (parse its `Value`), while a
+A number that comes from JSON text and reaches the output unchanged is a `JsonNumber` (`ToNumber()` gives the number), while a
 computed one is a `long`, `double` or `BigInteger`, so do not cast an output to `long` directly; with `JqFilter`
 or `ToJsonElement` the question does not come up.
 
@@ -168,7 +174,7 @@ foreach (object? value in byPrice.Run(input, 10)) { /* ... */ }
 
 Errors are `JqException`s: `JqParseException` for syntax errors, `JqValueException` for `error/1` (with the value),
 `JqHaltException` for `halt` and `halt_error` (`JqFilter` ends normally on `halt`), `JqJsonException` for invalid
-JSON input. Compile errors are thrown by `Compile` (and the `JqFilter`
+JSON input, `JqLimitException` when a limit of the options is exceeded. Compile errors are thrown by `Compile` (and the `JqFilter`
 constructor), runtime errors while enumerating the results. Exceptions thrown by `EnvironLoader`, `InputIter` and
 module loaders propagate unchanged.
 
@@ -184,12 +190,13 @@ foreach (object? value in code.Run(input, cts.Token)) // or code.Run(input, cts.
 }
 ```
 
-Cancellation does not interrupt a single builtin. In particular a regular expression that backtracks without end
-(`test("(a*)*b")` on a long run of `a`) keeps running after the token is canceled, and memory is not limited
-(`def f: 1 + f; f` can allocate gigabytes before a timeout of a few seconds). For filters from untrusted users, also
-set a process-wide regex timeout before the first regular expression is used
-(`AppDomain.CurrentDomain.SetData("REGEX_DEFAULT_MATCH_TIMEOUT", TimeSpan.FromSeconds(1))`; the
-`RegexMatchTimeoutException` is not a `JqException`) and run them where memory is limited.
+A regular expression can run practically forever (`test("(a*)*b")` on a long run of `a`), because .NET regular
+expressions backtrack. A canceled token stops it too, but .NET can stop a match only by a timeout, so the match runs
+with a timeout that doubles from 100 ms, starting over each time: it is noticed as canceled after about as long as
+it has already run, and a match that needs more than 100 ms takes 2 to 4 times as long with a token that can be
+canceled (`RegexMatchTimeout` turns this off). The other builtins are not interrupted. For most of them the time
+grows with the size of the data, but a few take long on a short filter with no data; see
+[Limits for untrusted filters](#limits-for-untrusted-filters).
 
 `JqCompilerOptions` provides:
 
@@ -197,6 +204,102 @@ set a process-wide regex timeout before the first regular expression is used
 - `EnvironLoader`: the environment for `$ENV` and `env` (not visible by default).
 - `InputIter`: the values `input` and `inputs` read.
 - `ModuleLoader`: an `IJqModuleLoader` for `import` and `include`; `JqModuleLoader` loads modules from directories.
+- `MaxSteps` and `RegexMatchTimeout`: the limits of the next section.
+- `AddFunction` and `AddIterFunction`: [custom functions](#custom-functions).
+
+### Limits for untrusted filters
+
+A `CancellationToken` bounds the time of a run. Two options, on `JqFilterOptions` and `JqCompilerOptions`, bound the
+work without a clock:
+
+``` c#
+JqFilter filter = new(filterFromUser, new JqFilterOptions
+{
+    MaxSteps = 10_000_000,                        // interpreter instructions, for each input value
+    RegexMatchTimeout = TimeSpan.FromSeconds(1),  // for each match of a regular expression
+});
+```
+
+A run that exceeds one of them ends with a `JqLimitException`, which `try` in the filter cannot catch.
+`MaxSteps` counts the instructions of the compiled filter, so the same filter and input always stop at the same
+point, whatever the load of the machine. As a guide, `.[] | select(.price > 500) | {name}` takes about 35 steps
+for each element, and 10,000,000 steps are a few tenths of a second.
+With `RegexMatchTimeout` a regular expression stops at the timeout, also when the token is canceled earlier, so
+choose a timeout no longer than the delay you accept after a cancel.
+
+What the limits and the token do not cover:
+
+- Parsing and compiling. Limit the length of the filter text too, to a few thousand characters: `.` followed by
+  40,000 `?` allocates about 600 MB before it fails with "exceeded max depth".
+- A single step that is slow. Neither a limit nor the token interrupts a builtin other than a regular expression,
+  and some need no input data to run long: converting a huge integer to text
+  (`reduce range(20) as $i (7; . * .) | tostring` took 20 seconds, and each further round 4 times more), `indices`
+  with long strings (`("a" * 4e5) | indices("a" * 2e5)`: 20 seconds), subtracting large arrays
+  (`[range(60000)] - [range(60000)]`: 10 seconds) and `jn` with a huge order.
+- Memory. A filter that only recurses holds about 180 MB (`def f: 1 + f; f`) to 500 MB (`def f: f, f; f`) when it
+  reaches 10,000,000 steps, a tenth of that at 1,000,000, and a single step can build a large value
+  (`"x" * 100000000`). A value beyond what .NET can allocate (a string doubled 40 times with `+`,
+  `.[536870911] = 1`) ends the run with an `OutOfMemoryException`, which is not a `JqException` and which `try`
+  does not catch.
+
+So for filters from strangers, also run where memory is limited and where a stuck run can be abandoned, such as a
+separate process.
+
+### Custom functions
+
+`AddFunction`, on `JqFilterOptions` and `JqCompilerOptions`, adds a function written in C# (gojq's `WithFunction`).
+It takes the name, the smallest and the largest number of arguments, and a delegate that gets the input value and
+the argument values:
+
+``` c#
+Dictionary<string, string> countries = new() { ["KR"] = "Korea", ["JP"] = "Japan" };
+
+JqFilterOptions options = new() { RawOutput = true };
+options.AddFunction("country", 0, 0, (input, args) =>
+    input is string code && countries.TryGetValue(code, out string? name)
+        ? name
+        : throw new JqException("unknown country: " + JqValue.ToJson(input)));
+options.AddFunction("round", 1, 1, (input, args) =>
+    input is long or double && args[0] is long or double
+        ? Math.Round(Convert.ToDouble(input), (int)Math.Max(0, Math.Min(15, Convert.ToDouble(args[0]))))
+        : throw new JqException("round cannot be applied to " + JqValue.ToJson(input)));
+
+JqFilter.Run(".users[] | \"\\(.name): \\(.country | country)\"", json, options); // kim: Korea
+JqFilter.Run(".price | round(1)", "{\"price\": 3.14159}", options);                  // 3.1
+JqFilter.Run("try (.x | country) catch .", "{\"x\": \"??\"}", options);               // unknown country: "??"
+```
+
+- The values have the types of the [value API](#values-and-compiled-queries). A number given to the function is a
+  `long` or a `double` (a `BigInteger` for an integer beyond the range of `long`), and a whole number can be a
+  `double` (`1.0`, `1 | floor`), so test the type before a cast. Only inside an array or an object can a number also
+  be a `JsonNumber`, which `ToNumber()` converts.
+- The result can be any of these types or another primitive number, which is converted. Any other type
+  (`DateTime`, `int[]`, ...) ends the run with an `ArgumentException` that names the function.
+- Do not change the input or the arguments: they can be constants of the compiled filter, and a change would show
+  in later runs. Return a new list or dictionary instead.
+- To fail, throw a `JqException` with a message or a `JqValueException` with a value: `try` catches them like the
+  errors of a builtin. Any other exception ends the run and reaches the caller.
+- The name must be an identifier and not a keyword (`AddFunction` throws an `ArgumentException` otherwise). A
+  builtin, or a `def` in the filter, with the same name and number of arguments takes precedence. Adding a name
+  again with other arities keeps both.
+- The delegate can be called from several threads at once when the filter is. It does not get the
+  `CancellationToken` of the run, and a canceled run goes on until the delegate returns, so keep calls short or
+  give them their own timeout.
+
+`AddIterFunction` (gojq's `WithIterFunction`) adds a function that outputs any number of values, read lazily:
+
+``` c#
+options.AddIterFunction("words", 0, 0, (input, args) => ((string)input!).Split(' '));
+
+JqFilter.Run("first(words | select(startswith(\"E\")))", "\"INFO ERROR EXIT\"", options); // ERROR
+```
+
+The enumerator is disposed only when the filter reads it to the end, so return values that hold no resource such
+as an open file: a filter like the one above stops reading early, and so does a run that ends with an error, a
+limit, a canceled token or a `break` in the caller's `foreach`.
+
+gojq's command defines `debug`, `stderr` and `input_filename` this way, and so can a program: `debug(msg)` calls a
+`debug` function without arguments when one is added.
 
 ## Migrating from Devlooped.JQ
 
@@ -271,7 +374,8 @@ Facts from each project's README and nuget.org page, checked on 2026-12-22. They
   error, case-insensitive matching uses .NET case folding (`s` does not match `\u017f`, and letters outside the BMP
   are not folded), and a capture group inside a repetition reports its last iteration as .NET does
   (`"aa" | match("(a*)*")`). The engine backtracks, so a pattern like `(a*)*b`, or several adjacent repetitions of a
-  class with characters outside the BMP, can take exponential or cubic time where RE2 is linear.
+  class with characters outside the BMP, can take exponential or cubic time where RE2 is linear; `RegexMatchTimeout`
+  bounds it.
 - `exp`, `exp10`, `pow`, `sinh`, `cosh` and `tanh` can differ from gojq in the last digit: gojq uses the assembly `exp`
   of the Go runtime on amd64. On subnormal numbers `log` gives the exact result, where gojq on amd64 does not.
 - On .NET Framework the runtime parses and prints a few doubles differently: `-0.0` in JSON text is read as `0`,
@@ -283,9 +387,11 @@ Facts from each project's README and nuget.org page, checked on 2026-12-22. They
   `@urid` on data that is not UTF-8) become U+FFFD, so `"%FF" | @urid | @uri` gives `"%EF%BF%BD"` where gojq gives
   `"%FF"`. Lone surrogates in input strings are read as U+FFFD.
 - `%Z` in `strflocaltime` prints a numeric zone name (like `+09`) since .NET does not expose zone abbreviations.
-- Not ported: the gojq command line program itself (`JqFilter` has its input and output options, but not `debug`,
-  `stderr`, `input_filename`, colors, file arguments, YAML, `--stream` and `--seq`), and custom functions
-  (`WithFunction`, `WithIterFunction`).
+- A custom function fails by throwing instead of returning an error, and gets numbers already converted from
+  their JSON literals.
+- Not ported: the gojq command line program itself (`JqFilter` has its input and output options, but not colors,
+  file arguments, YAML, `--stream` and `--seq`; `debug`, `stderr` and `input_filename` are not defined unless they
+  are added as custom functions).
 
 ## Tests
 

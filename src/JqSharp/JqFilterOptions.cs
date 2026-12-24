@@ -11,6 +11,8 @@ public sealed class JqFilterOptions
     private int _indent = 2;
     private Dictionary<string, string> _args = new Dictionary<string, string>();
     private Dictionary<string, string> _jsonArgs = new Dictionary<string, string>();
+    private long? _maxSteps;
+    private TimeSpan? _regexMatchTimeout;
 
     /// <summary>
     /// Creates options with the defaults of the command: JSON input, and JSON output indented with two spaces.
@@ -110,4 +112,58 @@ public sealed class JqFilterOptions
     /// <see cref="JqCompilerOptions.EnvironLoader"/>. The process environment is not visible by default.
     /// </summary>
     public Func<IEnumerable<string>>? EnvironLoader { get; set; }
+
+    /// <summary>
+    /// The largest number of steps the filter can take for one input value, like <see cref="JqCompilerOptions.MaxSteps"/>;
+    /// <see langword="null"/> (the default) for no limit.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is less than 1.</exception>
+    public long? MaxSteps
+    {
+        get => _maxSteps;
+        set => _maxSteps = CustomFunctions.CheckMaxSteps(value);
+    }
+
+    /// <summary>
+    /// The longest time one match of a regular expression can take, like <see cref="JqCompilerOptions.RegexMatchTimeout"/>;
+    /// <see langword="null"/> (the default) for no limit.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive or is longer than about 24 days.</exception>
+    public TimeSpan? RegexMatchTimeout
+    {
+        get => _regexMatchTimeout;
+        set => _regexMatchTimeout = CustomFunctions.CheckTimeout(value);
+    }
+
+    internal Dictionary<string, Function>? CustomFuncs { get; private set; }
+
+    /// <summary>
+    /// Adds a function implemented in C# that the filter can call by name, like <see cref="JqCompilerOptions.AddFunction"/>.
+    /// </summary>
+    /// <param name="name">The name of the function in the filter. A builtin of the same name and arity takes precedence.</param>
+    /// <param name="minArity">The smallest number of arguments, from 0 to 30.</param>
+    /// <param name="maxArity">The largest number of arguments, from <paramref name="minArity"/> to 30.</param>
+    /// <param name="function">Gets the input value and the values of the arguments and returns the output value.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="function"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The arities do not satisfy 0 &lt;= <paramref name="minArity"/> &lt;= <paramref name="maxArity"/> &lt;= 30.</exception>
+    /// <exception cref="ArgumentException">The name is not an identifier or is a keyword, or it was added with <see cref="AddIterFunction"/>.</exception>
+    public void AddFunction(string name, int minArity, int maxArity, Func<object?, IReadOnlyList<object?>, object?> function)
+    {
+        CustomFuncs = CustomFunctions.Add(CustomFuncs, name, minArity, maxArity, function);
+    }
+
+    /// <summary>
+    /// Adds a function implemented in C# that outputs any number of values, like <see cref="JqCompilerOptions.AddIterFunction"/>.
+    /// </summary>
+    /// <param name="name">The name of the function in the filter. A builtin of the same name and arity takes precedence.</param>
+    /// <param name="minArity">The smallest number of arguments, from 0 to 30.</param>
+    /// <param name="maxArity">The largest number of arguments, from <paramref name="minArity"/> to 30.</param>
+    /// <param name="function">Gets the input value and the values of the arguments and returns the output values.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="function"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The arities do not satisfy 0 &lt;= <paramref name="minArity"/> &lt;= <paramref name="maxArity"/> &lt;= 30.</exception>
+    /// <exception cref="ArgumentException">The name is not an identifier or is a keyword, or it was added with <see cref="AddFunction"/>.</exception>
+    public void AddIterFunction(string name, int minArity, int maxArity, Func<object?, IReadOnlyList<object?>, IEnumerable<object?>> function)
+    {
+        CustomFuncs = CustomFunctions.AddIter(CustomFuncs, name, minArity, maxArity, function);
+    }
 }

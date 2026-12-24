@@ -2263,19 +2263,19 @@ internal static partial class Jq
         return GoTime.DateIn(fields[0], fields[1] + 1, fields[2], fields[3], fields[4], fields[5], nanosecond, loc);
     }
 
-    internal static object? FuncMatch(object? v, object? re, object? fs, object? testing, ConcurrentDictionary<(string, string), RegexMatcher> cache)
+    internal static object? FuncMatch(object? v, object? re, object? fs, object? testing, ConcurrentDictionary<(string, string), RegexMatcher> cache, TimeSpan? timeout, CancellationToken token)
     {
         string name = testing is true ? "test" : "match";
-        object? err = PrepareMatch(name, v, re, fs, cache, out string s, out RegexMatcher m, out int n);
+        object? err = PrepareMatch(name, v, re, fs, cache, timeout, out string s, out RegexMatcher m, out int n);
         if (err != null)
         {
             return err;
         }
         if (testing is true)
         {
-            return m.Regex.IsMatch(s);
+            return FindAllMatches(m, s, 0, token) != null;
         }
-        List<Match> xs = FindAllMatches(m, s, n);
+        List<Match> xs = FindAllMatches(m, s, n, token)!;
         List<object?> res = new(xs.Count);
         // Counts the code points from the previous match, not from the beginning of the
         // string, to get the offsets of all the matches in linear time in total.
@@ -2304,14 +2304,14 @@ internal static partial class Jq
 
     // Splits the string by the matches of the regular expression. When capturing is
     // true, it returns the named captures of the matches as well.
-    internal static object? FuncSplits(object? v, object? re, object? fs, object? capturing, ConcurrentDictionary<(string, string), RegexMatcher> cache)
+    internal static object? FuncSplits(object? v, object? re, object? fs, object? capturing, ConcurrentDictionary<(string, string), RegexMatcher> cache, TimeSpan? timeout, CancellationToken token)
     {
-        object? err = PrepareMatch("match", v, re, fs, cache, out string s, out RegexMatcher m, out int n);
+        object? err = PrepareMatch("match", v, re, fs, cache, timeout, out string s, out RegexMatcher m, out int n);
         if (err != null)
         {
             return err;
         }
-        List<Match> xs = FindAllMatches(m, s, n);
+        List<Match> xs = FindAllMatches(m, s, n, token)!;
         List<object?> res = new(xs.Count + 1);
         int prev = 0;
         foreach (Match x in xs)
@@ -2357,7 +2357,7 @@ internal static partial class Jq
         return new List<object?> { res, captures };
     }
 
-    private static object? PrepareMatch(string name, object? v, object? re, object? fs, ConcurrentDictionary<(string, string), RegexMatcher> cache, out string s, out RegexMatcher m, out int n)
+    private static object? PrepareMatch(string name, object? v, object? re, object? fs, ConcurrentDictionary<(string, string), RegexMatcher> cache, TimeSpan? timeout, out string s, out RegexMatcher m, out int n)
     {
         s = null!;
         m = null!;
@@ -2375,7 +2375,7 @@ internal static partial class Jq
         {
             return new Func2TypeError(name, v, re, fs);
         }
-        object r = CompileRegexp(restr, flags, cache);
+        object r = CompileRegexp(restr, flags, cache, timeout);
         if (r is JqException)
         {
             return r;
@@ -2386,25 +2386,55 @@ internal static partial class Jq
         return null;
     }
 
-    // Like FindAllStringSubmatchIndex: the first n matches, or all of them when n is negative.
-    private static List<Match> FindAllMatches(RegexMatcher m, string s, int n)
+    // Like FindAllStringSubmatchIndex: the first n matches, or all of them when n is negative. When n is 0 it only
+    // tests: the result is null when there is no match.
+    private static List<Match>? FindAllMatches(RegexMatcher m, string s, int n, CancellationToken token)
     {
-        List<Match> xs = new();
-        for (Match match = m.Regex.Match(s); match.Success; match = match.NextMatch())
+        // .NET cannot cancel a match. So when a token can stop the run and the regex has no time limit, the match
+        // runs with a timeout that doubles from SliceMilliseconds, starting over each time: a canceled token is
+        // seen after about as long as the match has run, and a match that finishes costs at most twice its time.
+        bool sliced = token.CanBeCanceled && m.Regex.MatchTimeout == Regex.InfiniteMatchTimeout;
+        for (int ms = SliceMilliseconds; ; ms *= 2)
         {
-            // .NET steps over a string by UTF-16 code units; RE2 never reports a match inside a surrogate pair.
-            if (match.Index > 0 && match.Index < s.Length && char.IsSurrogatePair(s[match.Index - 1], s[match.Index]))
+            Regex regex = !sliced || ms >= 1 << 30 ? m.Regex : m.WithTimeout(ms);
+            try
             {
-                continue;
+                if (n == 0)
+                {
+                    return regex.IsMatch(s) ? NoMatches : null;
+                }
+                List<Match> xs = new();
+                for (Match match = regex.Match(s); match.Success; match = match.NextMatch())
+                {
+                    token.ThrowIfCancellationRequested();
+                    // .NET steps over a string by UTF-16 code units; RE2 never reports a match inside a surrogate pair.
+                    if (match.Index > 0 && match.Index < s.Length && char.IsSurrogatePair(s[match.Index - 1], s[match.Index]))
+                    {
+                        continue;
+                    }
+                    xs.Add(match);
+                    if (xs.Count == n)
+                    {
+                        break;
+                    }
+                }
+                return xs;
             }
-            xs.Add(match);
-            if (xs.Count == n)
+            catch (RegexMatchTimeoutException)
             {
-                break;
+                token.ThrowIfCancellationRequested();
+                if (regex == m.Regex)
+                {
+                    // thrown and not returned as an error value, so that try cannot catch it
+                    throw new JqLimitException("regular expression match timed out after " + (long)regex.MatchTimeout.TotalMilliseconds + " ms");
+                }
             }
         }
-        return xs;
     }
+
+    private const int SliceMilliseconds = 100;
+
+    private static readonly List<Match> NoMatches = new();
 
     // baseOffset is the code point offset of baseIndex, the start of the whole match.
     private static Dictionary<string, object?> MatchObject(string s, long baseOffset, int baseIndex, int index, int length, object? name, List<object?>? captures)
@@ -2430,12 +2460,25 @@ internal static partial class Jq
     // A compiled regular expression with its capture names in Go's group order.
     internal sealed class RegexMatcher(Regex regex, List<object?> names)
     {
+        private Regex? _slice;
+
         public Regex Regex { get; } = regex;
 
         public List<object?> Names { get; } = names;
+
+        // The same regex with a timeout; the one for the first time slice is kept, the longer ones are rare.
+        public Regex WithTimeout(int milliseconds)
+        {
+            if (milliseconds == SliceMilliseconds && _slice != null)
+            {
+                return _slice;
+            }
+            Regex regex = new(Regex.ToString(), Regex.Options, TimeSpan.FromMilliseconds(milliseconds));
+            return milliseconds == SliceMilliseconds ? _slice = regex : regex;
+        }
     }
 
-    private static object CompileRegexp(string re, string flags, ConcurrentDictionary<(string, string), RegexMatcher> cache)
+    private static object CompileRegexp(string re, string flags, ConcurrentDictionary<(string, string), RegexMatcher> cache, TimeSpan? timeout)
     {
         if (cache.TryGetValue((re, flags), out RegexMatcher? cached))
         {
@@ -2462,7 +2505,7 @@ internal static partial class Jq
         string translated = TranslateGroups(pattern, names);
         try
         {
-            regex = new Regex(translated, RegexOptions.CultureInvariant);
+            regex = timeout is TimeSpan t ? new Regex(translated, RegexOptions.CultureInvariant, t) : new Regex(translated, RegexOptions.CultureInvariant);
         }
         catch (ArgumentException err)
         {

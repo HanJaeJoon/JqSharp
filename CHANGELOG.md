@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Custom functions (gojq's `WithFunction` and `WithIterFunction`): `AddFunction` and `AddIterFunction` on
+  `JqFilterOptions` and `JqCompilerOptions` add functions written in C# that a filter calls by name. A function
+  fails by throwing a `JqException` or a `JqValueException`, which now have public constructors
+  (`JqException(string)`, `JqException(string, Exception)`, `JqValueException(object)`).
+- `JsonNumber.ToNumber()` gives the `long`, `double` or `BigInteger` of a number kept as its literal.
+- Limits for filters that may not finish, on `JqFilterOptions` and `JqCompilerOptions`: `MaxSteps` (interpreter
+  instructions for each run) and `RegexMatchTimeout` (for each match of a regular expression). Exceeding one ends the
+  run with the new `JqLimitException`, which `try` does not catch.
+- `JqFilter.Enumerate` takes a `JsonDocument` (.NET 8 and later).
+- A benchmark project (`benchmarks/JqSharp.Benchmarks`), and an app that CI publishes as Native AOT and as trimmed
+  and runs (`tests/JqSharp.AotSmoke`).
+
+### Changed
+
+- A canceled `CancellationToken` now also stops a regular expression that is still matching (`test("(a*)*b")` on a
+  long run of `a`), after about as long as the match has already run. Before, the match went on to its end.
+- With the process-wide `REGEX_DEFAULT_MATCH_TIMEOUT` set, a match that times out throws a `JqLimitException`
+  instead of a `RegexMatchTimeoutException`.
+- Faster, with the same results:
+  - A number from JSON text is parsed once instead of at every use, so `sort_by`, `group_by`, `unique_by`, `min_by`
+    and `max_by` on such numbers no longer parse at every comparison (`sort_by(.price)` on 10,000 records took
+    about half the time on .NET 10 and a quarter on .NET Framework, with a sixth of the allocations).
+  - `.[]` no longer copies the elements and allocates for each one, which speeds up `map`, `to_entries`,
+    `with_entries` and `..` (by a third or more in the benchmarks).
+  - `.a?`, `.[]?` and `..` do not build the message of an error they discard.
+  - `range` over integers, and sorting the keys of small objects.
+
+### Fixed
+
+- `//=` followed directly by its operand skipped a character: `.n//=12` set `2`, and `.a//=1` did not parse.
+- The message of a `delpaths` error could not be read when an earlier path of the same call had deleted a value
+  (`[1,2,3] | delpaths([["a"],[0]])`): the `Message` getter threw an `InvalidOperationException`, and so did the
+  run under `try`. The message now shows the value without the deleted elements, where gojq ends it at the first
+  one (`array ([)`).
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

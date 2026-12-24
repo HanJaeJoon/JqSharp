@@ -66,9 +66,12 @@ internal readonly struct ScopeRef(int id, int variables, int args)
 }
 
 // A call of a native function: the callback, its argument count and its name.
-internal sealed class CallFunc(Func<object?, object?[], object?> callback, int argCount, string name)
+internal sealed class CallFunc(Func<object?, object?[], object?>? callback, int argCount, string name)
 {
-    public Func<object?, object?[], object?> Callback { get; } = callback;
+    public Func<object?, object?[], object?>? Callback { get; } = callback;
+
+    // Called instead of Callback, with the token of the run, by the functions that can take long.
+    public Func<object?, object?[], CancellationToken, object?>? TokenCallback { get; init; }
 
     public int ArgCount { get; } = argCount;
 
@@ -92,11 +95,13 @@ public sealed class JqCode
 {
     private readonly IReadOnlyList<string> _variables;
     private readonly Code[] _codes;
+    private readonly long _maxSteps;
 
-    internal JqCode(IReadOnlyList<string> variables, Code[] codes)
+    internal JqCode(IReadOnlyList<string> variables, Code[] codes, long maxSteps)
     {
         _variables = variables;
         _codes = codes;
+        _maxSteps = maxSteps;
     }
 
     internal Code[] Codes => _codes;
@@ -114,6 +119,8 @@ public sealed class JqCode
     /// <returns>
     /// The output values, produced lazily. Enumeration throws a <see cref="JqException"/> when the query fails;
     /// <see cref="JqHaltException"/> means the query called <c>halt</c> or <c>halt_error</c>.
+    /// A <see cref="JqLimitException"/> means it exceeded <see cref="JqCompilerOptions.MaxSteps"/> or
+    /// <see cref="JqCompilerOptions.RegexMatchTimeout"/>.
     /// Each enumeration runs the query again from the start.
     /// </returns>
     /// <remarks>
@@ -134,7 +141,9 @@ public sealed class JqCode
     /// <param name="input">The input value; see <see cref="Run(object?, object?[])"/>.</param>
     /// <param name="cancellationToken">
     /// Checked before every instruction of the interpreter, so a query that never yields (like <c>def f: 1 + f; f</c>)
-    /// stops too. Work inside a single builtin, such as sorting a large array, is not interrupted.
+    /// stops too. Work inside a single builtin, such as sorting a large array, is not interrupted, except for a
+    /// regular expression: its match stops after about as long as it has already run, or after
+    /// <see cref="JqCompilerOptions.RegexMatchTimeout"/> when that is set.
     /// </param>
     /// <param name="values">The values of the variables declared in <see cref="JqCompilerOptions.Variables"/>, in the same order.</param>
     /// <returns>
@@ -159,13 +168,13 @@ public sealed class JqCode
         {
             vars[i] = JqValue.Normalize(values[i]);
         }
-        return Iterate(_codes, JqValue.Normalize(input), vars, cancellationToken, null);
+        return Iterate(_codes, JqValue.Normalize(input), vars, cancellationToken, null, _maxSteps);
     }
 
     // Runs with values that are already normalized (one for each variable) and the inputs of this run for input/0.
     internal IEnumerable<object?> RunWithInputs(object? input, object?[] vars, IEnumerator<object?> inputs, CancellationToken cancellationToken)
     {
-        return Iterate(_codes, input, vars, cancellationToken, inputs);
+        return Iterate(_codes, input, vars, cancellationToken, inputs, _maxSteps);
     }
 
     private static IEnumerable<object?> Fail(JqException err)
@@ -177,9 +186,9 @@ public sealed class JqCode
     }
 
     // Creates the Env on each enumeration, so that enumerating the results again reruns the query.
-    private static IEnumerable<object?> Iterate(Code[] codes, object? input, object?[] vars, CancellationToken cancellationToken, IEnumerator<object?>? inputs)
+    private static IEnumerable<object?> Iterate(Code[] codes, object? input, object?[] vars, CancellationToken cancellationToken, IEnumerator<object?>? inputs, long maxSteps)
     {
-        Env env = new(codes, input, vars, cancellationToken, inputs);
+        Env env = new(codes, input, vars, cancellationToken, inputs, maxSteps);
         while (env.Next(out object? v))
         {
             if (v is JqException err)
