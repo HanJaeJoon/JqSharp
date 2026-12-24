@@ -1728,11 +1728,14 @@ internal static partial class Jq
             {
                 return new Func1WrapError("delpaths", v, p, new ExpectedArrayError(q));
             }
-            u = Update(u, path, 0, Empty, a);
-            if (u is JqException err)
+            object? w = Update(u, path, 0, Empty, a);
+            if (w is JqException err)
             {
+                // the error shows a value that can hold placeholders of the paths before this one
+                DeleteEmpty(u, a);
                 return new Func1WrapError("delpaths", v, p, err);
             }
+            u = w;
         }
         return DeleteEmpty(u, a);
     }
