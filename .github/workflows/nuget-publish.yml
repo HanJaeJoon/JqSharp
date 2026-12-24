@@ -64,6 +64,18 @@ jobs:
       - name: Pack
         run: dotnet pack --configuration Release --no-build --output ./nupkg
 
+      # proves IsAotCompatible and IsTrimmable: the app checks its own outputs and returns the number of failures
+      # (after Pack, so that these builds cannot change what is packed)
+      - name: Native AOT smoke test
+        run: |
+          dotnet publish tests/JqSharp.AotSmoke --configuration Release --runtime linux-x64 --output ./smoke-aot
+          ./smoke-aot/JqSharp.AotSmoke
+
+      - name: Trimmed smoke test
+        run: |
+          dotnet publish tests/JqSharp.AotSmoke --configuration Release --runtime linux-x64 -p:Trimmed=true --output ./smoke-trimmed
+          ./smoke-trimmed/JqSharp.AotSmoke
+
       # before publishing, verify the tag (v<version>) matches <Version> in the csproj
       - name: Verify tag matches csproj version
         if: startsWith(github.ref, 'refs/tags/v')

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A console app that uses the public API and checks the outputs itself. It is not in the solution: CI publishes it
+    as a Native AOT app and as a trimmed app and runs both, which is what proves IsAotCompatible and IsTrimmable.
+      dotnet publish tests/JqSharp.AotSmoke -c Release -r <rid>                   (Native AOT)
+      dotnet publish tests/JqSharp.AotSmoke -c Release -r <rid> -p:Trimmed=true   (trimmed, self-contained)
+    Trimmed is a property of this project, because PublishTrimmed on the command line also reaches the netstandard
+    targets of the library, which cannot be trimmed.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <PublishAot Condition="'$(Trimmed)' != 'true'">true</PublishAot>
+    <PublishTrimmed Condition="'$(Trimmed)' == 'true'">true</PublishTrimmed>
+    <SelfContained Condition="'$(Trimmed)' == 'true'">true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- every trim and AOT warning of the library, one by one, fails the publish -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\JqSharp\JqSharp.csproj" />
+  </ItemGroup>
+
+</Project>

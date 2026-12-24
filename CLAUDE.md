@@ -20,3 +20,9 @@ Guidance for Claude Code when working in this repository.
   package a stale `bin` (or fail with NU5026 when `bin` is clean). Use `dotnet build -c Release`,
   or `dotnet build` followed by `dotnet pack --no-build` -- the order the CI workflow uses.
 - Keep `CHANGELOG.md` (Keep a Changelog format) up to date with user-visible changes.
+- Two projects are outside the solution on purpose, so `dotnet build` and `dotnet test` do not see them:
+  - `benchmarks/JqSharp.Benchmarks` (BenchmarkDotNet, net10.0 and net48); the command is at the top of its `Program.cs`.
+    Measure before and after a performance change; single runs vary by 30% on GC-heavy filters.
+  - `tests/JqSharp.AotSmoke`: CI publishes it as Native AOT and as trimmed and runs it. Native AOT needs the C++
+    linker, which this Windows machine lacks; the `mcr.microsoft.com/dotnet/sdk:10.0-noble-aot` image works.
+    Add a check there when a change could break trimming (reflection, resources, new framework APIs).
