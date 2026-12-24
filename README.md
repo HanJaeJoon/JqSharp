@@ -350,7 +350,7 @@ Facts from each project's README and nuget.org page, checked on 2026-12-22. They
 
 | | JqSharp | [Devlooped.JQ](https://www.nuget.org/packages/Devlooped.JQ) | [JQLite](https://www.nuget.org/packages/JQLite) | [Lokad.Jq](https://www.nuget.org/packages/Lokad.Jq) |
 |---|---|---|---|---|
-| Version checked | 0.2.0 | 1.8.1.1 | 1.0.2 | 0.2.0 |
+| Version checked | 0.3.0 | 1.8.1.1 | 1.0.2 | 0.2.0 |
 | How it runs | in-process interpreter | the jq executable as a process | in-process interpreter | in-process runtime; the caller supplies I/O through `IJqHost` |
 | Language | gojq (`main` at `7e9ea74`) | jq (the bundled binary) | "the profile of jq 1.8" | jq 1.8.2; "compatibility with upstream jq is incomplete" |
 | Target frameworks | netstandard2.0, netstandard2.1, net8.0, net10.0 | netstandard2.0, net6.0, net8.0 | net8.0 | net10.0 |

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Added
 
 - Custom functions (gojq's `WithFunction` and `WithIterFunction`): `AddFunction` and `AddIterFunction` on
@@ -156,7 +158,8 @@ Found in dogfooding round 1 (`docs/dogfooding/round1.md`):
 - A custom `IJqModuleLoader` returning `null` from `LoadModule` caused a `NullReferenceException`; it is now
   reported as `module not found`.
 
-[Unreleased]: https://github.com/HanJaeJoon/JqSharp/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/HanJaeJoon/JqSharp/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/HanJaeJoon/JqSharp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/HanJaeJoon/JqSharp/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/HanJaeJoon/JqSharp/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/HanJaeJoon/JqSharp/releases/tag/v0.1.0
