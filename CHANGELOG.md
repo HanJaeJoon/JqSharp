@@ -29,10 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of a `RegexMatchTimeoutException`.
 - Faster, with the same results:
   - A number from JSON text is parsed once instead of at every use, so `sort_by`, `group_by`, `unique_by`, `min_by`
-    and `max_by` on such numbers no longer parse at every comparison (`sort_by(.price)` on 10,000 records took
-    about half the time on .NET 10 and a quarter on .NET Framework, with a sixth of the allocations).
+    and `max_by` on such numbers no longer parse at every comparison (`sort_by(.price)` on 10,000 records takes
+    a third of the time, with a ninth of the allocations). Each number is 8 bytes larger for it: `.` on the same
+    records as text is 6% slower on .NET Framework, and unchanged on .NET 10.
   - `.[]` no longer copies the elements and allocates for each one, which speeds up `map`, `to_entries`,
-    `with_entries` and `..` (by a third or more in the benchmarks).
+    `with_entries` and `..` (`.[] | select(...)` by 30 to 40% in the benchmarks, the others by 5 to 15%).
   - `.a?`, `.[]?` and `..` do not build the message of an error they discard.
   - `range` over integers, and sorting the keys of small objects.
 

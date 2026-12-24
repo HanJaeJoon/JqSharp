@@ -84,8 +84,16 @@ Regression tests for 1 to 4, 9 and 10 are in `tests/JqSharp.Tests/DogfoodRound4T
   (1 pair of 51,373, in one of three runs); 0.2.0 has the same check.
 - `[limit(1;.[]?)]=1` on `[]` is `invalid path against: array ([])` where gojq outputs `1`, because gojq treats any
   two empty arrays as the same path. Same in 0.2.0.
-- The 0.2.0 against 0.3.0 benchmark comparison on a quiet machine, which would answer whether `unique_by` and
-  `group_by` are still 1.5 to 2 times slower on net48 than on net10.0, was not finished.
+- The 0.2.0 against 0.3.0 benchmark comparison was run after this round, on a quiet machine (2026-12-24,
+  `benchmarks/JqSharp.Benchmarks`, default job, mean time of 0.3.0 as a share of 0.2.0 on net10.0 / net48):
+  `SortBy` 33% / 30%, `Select` 60% / 71%, `Sort` 77% / 86%, `GroupBy` 85% / 83%, `UniqueBy` 89% / 84%,
+  `Regex` 85% / 97%, `Strings` 87% / 91%, `Reduce` 89% / 89%, `Paths` 89% / 84%, `Entries` 90% / 96%,
+  `Update` 96% / 92%, `TextSelectNdjson` 98% / 98%, `Compile` 104% / 98%, `TextIdentity` 100% / 106%.
+  - `unique_by` and `group_by` are 1.6 times slower on net48 than on net10.0, like every other benchmark (1.2 to
+    2.0 times): it is the runtime, not a slow path of these builtins.
+  - `TextIdentity` on net48 is the one regression, measured twice (48.6 and 49.2 ms against 45.7 and 45.8 ms). The
+    cause is the parsed value cached in `JsonNumber`, which makes each number 8 bytes larger: without the field
+    the benchmark takes 45.2 ms and allocates what 0.2.0 does. Kept, as the price of the faster sorts.
 
 ## Measurements (net10.0 unless noted, from the consumer)
 
