@@ -182,7 +182,11 @@ internal sealed class Lexer
                         _offset++;
                         if (Peek() == '=')
                         {
-                            return UpdateOp(ref lval, "//=", Operator.UpdateAlt);
+                            // the second slash is already consumed, so UpdateOp would skip one character too many
+                            _offset++;
+                            _token = "//=";
+                            lval.Operator = Operator.UpdateAlt;
+                            return Parser.tokUpdateOp;
                         }
                         _token = "//";
                         lval.Operator = Operator.Alt;
